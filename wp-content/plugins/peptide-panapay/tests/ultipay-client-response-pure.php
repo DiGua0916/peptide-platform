@@ -87,11 +87,13 @@ namespace {
 	check( '诊断不回显收银台路径', '（ckt.example.invalid）' === Ultipay_Client::$last['redirect_url'] );
 
 	// ---- 补登记 ----
+	// 补登记页在门户主机上，不在接口主机上：没给地址就只能待核对，不能凭空拼一个。
 	$result = run( json( array_merge( $ok, array( 'need_registration' => true, 'redirect_url' => '' ) ) ) );
-	check( '没给地址时按文档拼补登记页', 'created' === $result['state'] && 'https://ckt.example.invalid/public/register-customer?order_id=123' === $result['url'] );
-	check( '标记需要补登记', true === $result['need_registration'] );
+	check( '需补登记但没给地址 → 待核对', 'unknown' === $result['state'] && ! isset( $result['url'] ) );
+	check( '待核对时记下原因', isset( Ultipay_Client::$last['补登记'] ) );
 	$result = run( json( array_merge( $ok, array( 'need_registration' => true ) ) ) );
-	check( '给了地址就用它', 'https://ckt.example.invalid/pay/abc' === $result['url'] );
+	check( '给了地址就用它', 'created' === $result['state'] && 'https://ckt.example.invalid/pay/abc' === $result['url'] );
+	check( '标记需要补登记', true === $result['need_registration'] );
 
 	// ---- 不能当成功的各种返回 ----
 	foreach ( array(
@@ -110,9 +112,16 @@ namespace {
 	// ---- 传输与状态码 ----
 	check( '连接失败 → 待核对（请款可能已建好）', 'unknown' === run( new WP_Error() )['state'] );
 	check( '500 → 待核对', 'unknown' === run( json( $ok, 500 ) )['state'] );
-	check( '409 重复订单号 → 待核对', 'unknown' === run( json( array( 'message' => 'duplicate' ), 409 ) )['state'] );
-	check( '400 且没有建单字段 → 创建失败', 'failed' === run( json( array( 'message' => 'amount invalid' ), 400 ) )['state'] );
-	check( '400 但带了 order_id → 待核对', 'unknown' === run( json( array( 'order_id' => 7, 'message' => 'x' ), 400 ) )['state'] );
+	// 实测：重复订单号返回 400 而不是 409，而且那种情况请款是存在的，所以 400 一律 unknown。
+	check( '400 重复订单 → 待核对（请款已存在，不能放掉占用）', 'unknown' === run( json( array( 'detail' => '重复订单：该商户订单号已存在' ), 400 ) )['state'] );
+	check( '409 → 待核对', 'unknown' === run( json( array( 'detail' => 'conflict' ), 409 ) )['state'] );
+	check( '403 → 待核对', 'unknown' === run( json( array( 'detail' => 'forbidden' ), 403 ) )['state'] );
+	// 实测：入参校验失败是 422 + detail 列表，这种才敢判定没建单。
+	$invalid = array( 'detail' => array( array( 'type' => 'greater_than', 'loc' => array( 'body', 'amount' ), 'msg' => 'Input should be greater than 0' ) ) );
+	check( '422 入参校验 → 创建失败', 'failed' === run( json( $invalid, 422 ) )['state'] );
+	check( '422 的 detail 进诊断', str_contains( (string) Ultipay_Client::$last['detail'], 'greater_than' ) );
+	check( '422 但带了 order_id → 待核对', 'unknown' === run( json( array_merge( $invalid, array( 'order_id' => 7 ) ), 422 ) )['state'] );
+	check( '422 但 detail 不是列表 → 待核对', 'unknown' === run( json( array( 'detail' => 'x' ), 422 ) )['state'] );
 	check( '返回不是 JSON → 待核对', 'unknown' === run( array( 'code' => 200, 'body' => '<html>502</html>' ) )['state'] );
 
 	// ---- 发出去之前就拦住的情况 ----

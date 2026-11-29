@@ -4,16 +4,23 @@
  *
  * 协议和原来的网关协议完全不是一回事，所以单独一个客户端，不去改原协议的任何一行：
  *   POST {gateway}/api/public/checkouts   application/json   不验签
- *   → {order_id, status:"AWAITING_PAYMENT", need_registration, redirect_url}
+ *   → {order_id, status:"AWAITING_PAYMENT", need_registration, redirect_url, message}
  *
- * 几条按文档来的硬规矩：
- * - 建单接口不验签，但也**不带 return_url**：文档里没有这个字段。顾客付完留在收单方页面，
+ * **接口主机不是门户主机。** 说明书 V2.0 里的 cURL 示例写的是门户地址 ckt.ultipay365.com，
+ * 那个地址上 POST 一律 405（nginx 把它当静态站点）。2026-11-29 实测确认真实接口在
+ * api-ckt.ultipay365.com，所以网关地址要填 https://api-ckt.ultipay365.com。
+ * 返回的收银台地址又在第三个主机上（实测 link.reevol.com），必须加进「可信收银台域名」。
+ *
+ * 几条按实测和文档来的硬规矩：
+ * - 建单接口不验签，但也**不带 return_url**：协议里没有这个字段。顾客付完留在收单方页面，
  *   订单只能靠回调确认。不要为此自己造一个参数塞进去。
  * - status 只有 AWAITING_PAYMENT 算「会话已建立」。SUCCESS 之类一律当 unknown：
  *   建单返回永远不是收款依据。
- * - need_registration=true 时要把顾客引到补登记页；收单方给了 redirect_url 就用它，
- *   没给才按文档拼 /public/register-customer?order_id=。
- * - 超时、5xx、解析不出来都返回 unknown：请款可能已经建好了，不能当失败放掉订单占用。
+ * - 只有 422（入参校验，FastAPI 的 detail 列表）才算 failed。400 不算：实测「重复订单：
+ *   该商户订单号已存在」就是 400，那种情况请款其实已经存在，当成失败会放掉订单占用、
+ *   让店铺再生成一条链接。超时、5xx、解析不出来同理，一律 unknown。
+ * - need_registration=true 而又没给 redirect_url 时返回 unknown 并记明细：补登记页在门户
+ *   主机上，不在接口主机上，不能在这里凭空拼一个地址出来。
  */
 namespace VialCove\Panapay;
 
@@ -54,10 +61,9 @@ final class Ultipay_Client {
 		elseif ( is_string( $raw ) ) { self::$last['返回内容'] = substr( $raw, 0, 2000 ); }
 
 		if ( ! is_array( $data ) ) { return array( 'state' => 'unknown' ); }
-		// 明确的入参错误：收单方没有建单，可以放掉这次占用让店铺重新发起。
-		// 409（订单号重复）不算，那种情况请款很可能已经存在。
-		$created_fields = array_key_exists( 'order_id', $data ) || array_key_exists( 'redirect_url', $data );
-		if ( in_array( $status, array( 400, 401, 403, 404, 422 ), true ) && ! $created_fields ) { return array( 'state' => 'failed' ); }
+		// 只有入参校验失败才敢判定「没建单」：422 带 detail 列表。
+		// 400 包括「重复订单：该商户订单号已存在」，那种情况请款是存在的，必须 unknown。
+		if ( 422 === $status && is_array( $data['detail'] ?? null ) && ! array_key_exists( 'order_id', $data ) && ! array_key_exists( 'redirect_url', $data ) ) { return array( 'state' => 'failed' ); }
 		if ( 200 !== $status && 201 !== $status ) { return array( 'state' => 'unknown' ); }
 
 		$order_id = $data['order_id'] ?? null;
@@ -70,11 +76,8 @@ final class Ultipay_Client {
 		if ( is_string( $url ) && '' !== $url && strlen( $url ) <= 8192 && ! preg_match( '/[\x00-\x20\x7f\\\\]/', $url ) ) {
 			return array( 'state' => 'created', 'type' => 'redirect', 'url' => $url, 'provider_order_id' => (string) $order_id, 'need_registration' => $registration );
 		}
-		if ( $registration ) {
-			// 文档给的补登记入口。只拼在已核对过的网关域名上，不接受返回里的任意地址。
-			$url = $origin . '/public/register-customer?order_id=' . rawurlencode( (string) $order_id );
-			return array( 'state' => 'created', 'type' => 'redirect', 'url' => $url, 'provider_order_id' => (string) $order_id, 'need_registration' => true );
-		}
+		// 需要补登记但没给地址：补登记页在门户主机上，不在接口主机上，不凭空拼。
+		if ( $registration ) { self::$last['补登记'] = '收单方要求补登记但没有返回地址'; }
 		return array( 'state' => 'unknown' );
 	}
 
@@ -126,10 +129,12 @@ final class Ultipay_Client {
 	/** 诊断里只留固定几个字段，不回显收银台地址的路径和查询串。 */
 	private static function shown( array $data ): array {
 		$out = array();
-		foreach ( array( 'order_id', 'status', 'need_registration', 'message' ) as $key ) {
+		foreach ( array( 'order_id', 'status', 'need_registration', 'message', 'detail' ) as $key ) {
 			if ( ! array_key_exists( $key, $data ) ) { continue; }
 			$value = $data[ $key ];
-			$out[ $key ] = is_scalar( $value ) || null === $value ? substr( (string) ( is_bool( $value ) ? var_export( $value, true ) : $value ), 0, 200 ) : '（结构）';
+			$out[ $key ] = is_scalar( $value ) || null === $value
+				? substr( (string) ( is_bool( $value ) ? var_export( $value, true ) : $value ), 0, 200 )
+				: substr( (string) wp_json_encode( $value ), 0, 500 );
 		}
 		if ( array_key_exists( 'redirect_url', $data ) ) {
 			$host = is_string( $data['redirect_url'] ) ? wp_parse_url( $data['redirect_url'], PHP_URL_HOST ) : null;
