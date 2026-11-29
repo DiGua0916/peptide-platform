@@ -1,0 +1,145 @@
+<?php
+/**
+ * Ultipay_Client 建单请求体与返回判定，只对合成传输。
+ * Run: php ultipay-client-response-pure.php   （需要 mbstring）
+ * 不加载 WordPress、数据库、商户凭据，也不发真实 HTTP。
+ */
+namespace {
+	define( 'ABSPATH', __DIR__ . '/' );
+	class WP_Error {
+		public function get_error_message(): string { return 'Synthetic transport failure.'; }
+	}
+	function _wp_http_get_object() {
+		return new class {
+			public function block_request( string $url ): bool { return $GLOBALS['policy_blocked']; }
+		};
+	}
+	function is_wp_error( $value ): bool { return $value instanceof WP_Error; }
+	function wp_json_encode( $value ): string { return json_encode( $value, JSON_THROW_ON_ERROR ); }
+	function wp_safe_remote_post( string $url, array $args ) {
+		++$GLOBALS['transport_calls'];
+		$GLOBALS['transport_url'] = $url;
+		$GLOBALS['transport_args'] = $args;
+		return $GLOBALS['transport_response'];
+	}
+	function wp_remote_retrieve_response_code( array $response ): int { return $response['code']; }
+	function wp_remote_retrieve_body( array $response ) { return $response['body']; }
+	function wp_parse_url( string $url, int $component = -1 ) { return parse_url( $url, $component ); }
+}
+namespace VialCove\Panapay {
+	final class Configuration {
+		public static function origin( string $value ): string { return 'https://ckt.example.invalid' === $value ? $value : ''; }
+	}
+}
+namespace {
+	use VialCove\Panapay\Ultipay_Client;
+	require dirname( __DIR__ ) . '/includes/class-ultipay-client.php';
+
+	$checks = 0;
+	function check( string $name, bool $condition ): void {
+		++$GLOBALS['checks'];
+		if ( ! $condition ) { throw new \RuntimeException( 'Failed: ' . $name ); }
+	}
+
+	$config = array( 'gateway' => 'https://ckt.example.invalid', 'mchid' => 'MCH-TEST0000001' );
+	function order(): array {
+		return array( 'order_id' => 'hang-021234501', 'customer_id' => 'VC-abcdef0123456789abcdef01', 'amount' => '99.90', 'currency' => 'USD',
+			'email' => 'buyer@example.invalid', 'billing_firstname' => 'Example', 'billing_lastname' => 'Buyer',
+			'billing_address_1' => '123 Main St', 'billing_address_2' => 'Apt 4', 'billing_city' => 'Springfield',
+			'billing_state' => 'IL', 'billing_country' => 'US', 'billing_postcode' => '62701' );
+	}
+	function run( $response, array $overrides = array() ) {
+		global $config;
+		$GLOBALS['policy_blocked'] = false;
+		$GLOBALS['transport_response'] = $response;
+		$GLOBALS['transport_calls'] = 0;
+		return Ultipay_Client::create( array_merge( order(), $overrides ), $config );
+	}
+	function json( array $data, int $code = 200 ): array {
+		return array( 'code' => $code, 'body' => json_encode( $data, JSON_THROW_ON_ERROR ) );
+	}
+	$ok = array( 'order_id' => 123, 'status' => 'AWAITING_PAYMENT', 'need_registration' => false, 'redirect_url' => 'https://ckt.example.invalid/pay/abc', 'message' => null );
+
+	// ---- 请求体 ----
+	$result = run( json( $ok ) );
+	$sent = json_decode( $GLOBALS['transport_args']['body'], true );
+	check( '端点按文档', 'https://ckt.example.invalid/api/public/checkouts' === $GLOBALS['transport_url'] );
+	check( 'JSON 请求头', 'application/json' === $GLOBALS['transport_args']['headers']['Content-Type'] );
+	check( '不跟跳转', 0 === $GLOBALS['transport_args']['redirection'] );
+	check( '只发一次，不自动重试', 1 === $GLOBALS['transport_calls'] );
+	check( '商户号', 'MCH-TEST0000001' === $sent['merchant_id'] );
+	check( '商户订单号就是支付引用', 'hang-021234501' === $sent['merchant_order_id'] );
+	check( '顾客编号', 'VC-abcdef0123456789abcdef01' === $sent['customer_id'] );
+	check( '金额币种原样', '99.90' === $sent['amount'] && 'USD' === $sent['currency'] );
+	check( '姓名合并', 'Example Buyer' === $sent['legal_name'] );
+	check( '地址两行', '123 Main St' === $sent['address_line1'] && 'Apt 4' === $sent['address_line2'] );
+	check( '邮编用 zip_code', '62701' === $sent['zip_code'] );
+	check( '不发返回地址（协议没有这个字段）', ! array_key_exists( 'return_url', $sent ) && ! array_key_exists( 'notify_url', $sent ) );
+	check( '不发签名（建单不验签）', ! array_key_exists( 'sign', $sent ) );
+	run( json( $ok ), array( 'billing_address_2' => '  ' ) );
+	check( '地址二留空就不发', ! array_key_exists( 'address_line2', json_decode( $GLOBALS['transport_args']['body'], true ) ) );
+
+	// ---- 正常返回 ----
+	$result = run( json( $ok ) );
+	check( '建单成功', 'created' === $result['state'] && 'redirect' === $result['type'] );
+	check( '收银台地址原样带回', 'https://ckt.example.invalid/pay/abc' === $result['url'] );
+	check( '记下收单方订单号', '123' === $result['provider_order_id'] );
+	check( '诊断不回显收银台路径', '（ckt.example.invalid）' === Ultipay_Client::$last['redirect_url'] );
+
+	// ---- 补登记 ----
+	$result = run( json( array_merge( $ok, array( 'need_registration' => true, 'redirect_url' => '' ) ) ) );
+	check( '没给地址时按文档拼补登记页', 'created' === $result['state'] && 'https://ckt.example.invalid/public/register-customer?order_id=123' === $result['url'] );
+	check( '标记需要补登记', true === $result['need_registration'] );
+	$result = run( json( array_merge( $ok, array( 'need_registration' => true ) ) ) );
+	check( '给了地址就用它', 'https://ckt.example.invalid/pay/abc' === $result['url'] );
+
+	// ---- 不能当成功的各种返回 ----
+	foreach ( array(
+		'缺 redirect_url 且不需补登记' => array_merge( $ok, array( 'redirect_url' => '' ) ),
+		'状态不是 AWAITING_PAYMENT'    => array_merge( $ok, array( 'status' => 'SUCCESS' ) ),
+		'状态缺失'                     => array( 'order_id' => 1, 'redirect_url' => 'https://ckt.example.invalid/x' ),
+		'订单号缺失'                   => array( 'status' => 'AWAITING_PAYMENT', 'need_registration' => false, 'redirect_url' => 'https://ckt.example.invalid/x' ),
+		'订单号类型不对'               => array_merge( $ok, array( 'order_id' => array( 1 ) ) ),
+		'need_registration 不是布尔'   => array_merge( $ok, array( 'need_registration' => 'no' ) ),
+		'地址里有控制字符'             => array_merge( $ok, array( 'redirect_url' => "https://ckt.example.invalid/\n" ) ),
+	) as $name => $body ) {
+		$result = run( json( $body ) );
+		check( $name . ' → 待核对', 'unknown' === $result['state'] && ! isset( $result['url'] ) );
+	}
+
+	// ---- 传输与状态码 ----
+	check( '连接失败 → 待核对（请款可能已建好）', 'unknown' === run( new WP_Error() )['state'] );
+	check( '500 → 待核对', 'unknown' === run( json( $ok, 500 ) )['state'] );
+	check( '409 重复订单号 → 待核对', 'unknown' === run( json( array( 'message' => 'duplicate' ), 409 ) )['state'] );
+	check( '400 且没有建单字段 → 创建失败', 'failed' === run( json( array( 'message' => 'amount invalid' ), 400 ) )['state'] );
+	check( '400 但带了 order_id → 待核对', 'unknown' === run( json( array( 'order_id' => 7, 'message' => 'x' ), 400 ) )['state'] );
+	check( '返回不是 JSON → 待核对', 'unknown' === run( array( 'code' => 200, 'body' => '<html>502</html>' ) )['state'] );
+
+	// ---- 发出去之前就拦住的情况 ----
+	$GLOBALS['policy_blocked'] = true;
+	$GLOBALS['transport_calls'] = 0;
+	check( '本地策略拦住 → 创建失败且没发请求', 'failed' === Ultipay_Client::create( order(), $config )['state'] && 0 === $GLOBALS['transport_calls'] );
+	$GLOBALS['policy_blocked'] = false;
+	$GLOBALS['transport_calls'] = 0;
+	check( '网关地址不合法 → 创建失败且没发请求', 'failed' === Ultipay_Client::create( order(), array( 'gateway' => 'http://x.invalid', 'mchid' => 'M' ) )['state'] && 0 === $GLOBALS['transport_calls'] );
+	foreach ( array( 'customer_id' => '', 'email' => '', 'amount' => '', 'currency' => '', 'billing_country' => '', 'billing_firstname' => '', 'billing_lastname' => '' ) as $key => $value ) {
+		$GLOBALS['transport_calls'] = 0;
+		$GLOBALS['transport_response'] = json( $ok );
+		$result = Ultipay_Client::create( array_merge( order(), array( $key => $value ) ), $config );
+		if ( 'billing_firstname' === $key || 'billing_lastname' === $key ) { continue; }   // 单独一个为空时姓名仍非空
+		check( '缺 ' . $key . ' 就不发请求', 'failed' === $result['state'] && 0 === $GLOBALS['transport_calls'] );
+	}
+	$GLOBALS['transport_calls'] = 0;
+	check( '姓名全空就不发请求', 'failed' === Ultipay_Client::create( array_merge( order(), array( 'billing_firstname' => ' ', 'billing_lastname' => '' ) ), $config )['state'] && 0 === $GLOBALS['transport_calls'] );
+
+	// ---- 顾客编号 ----
+	$one = Ultipay_Client::customer_id( 'site-uuid-aaa', 'Buyer@Example.Invalid' );
+	check( '顾客编号稳定', $one === Ultipay_Client::customer_id( 'site-uuid-aaa', 'buyer@example.invalid ' ) );
+	check( '不同买家不同编号', $one !== Ultipay_Client::customer_id( 'site-uuid-aaa', 'other@example.invalid' ) );
+	check( '不同店铺不同编号', $one !== Ultipay_Client::customer_id( 'site-uuid-bbb', 'buyer@example.invalid' ) );
+	check( '编号不含邮箱', ! str_contains( $one, 'buyer' ) && ! str_contains( $one, '@' ) );
+	check( '编号格式', 1 === preg_match( '/\A VC-[a-f0-9]{24}\z/x', $one ) );
+	check( '缺参数就空', '' === Ultipay_Client::customer_id( '', 'a@b.invalid' ) && '' === Ultipay_Client::customer_id( 'u', '' ) );
+
+	echo 'ultipay-client-response-pure: ' . $checks . " 项通过\n";
+}
