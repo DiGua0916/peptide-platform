@@ -1,4 +1,4 @@
-# VialCove Ultipay 收款 0.1
+# VialCove Ultipay 收款 0.1.1
 
 Ultipay 托管收银台。和 `peptide-panapay` **完全分开**：自己的命名空间（`VialCove\Ultipay`）、自己的选项、自己的三张数据表、自己的 REST 命名空间（`vc-ultipay/v1`）、自己的总后台页面、自己的 WooCommerce 付款方式（`vc_ultipay`）。两个插件不互相调用，也不共用任何常量或选项；停掉一个不影响另一个。
 
