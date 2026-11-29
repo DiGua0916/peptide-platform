@@ -10,14 +10,6 @@ final class Hub_Accounts {
 	private const LIMIT = 20;
 	/** 收银台打开方式：auto 按支付方返回；iframe 总是嵌入结账页；redirect 总是跳转（2026-11-08）。 */
 	public const DISPLAYS = array( 'auto', 'iframe', 'redirect' );
-	/**
-	 * 接入协议（2026-11-29 加入 ultipay）。
-	 * panapay：原网关协议，建单带签名、表单/JSON 通知、HMAC 验签。
-	 * ultipay：Ultipay 收银台，JSON 建单不验签、回调独立入口、Ed25519 验签、固定跳转。
-	 */
-	public const PROTOCOLS = array( 'panapay', 'ultipay' );
-
-	public static function protocol( $value ): string { return in_array( $value, self::PROTOCOLS, true ) ? $value : 'panapay'; }
 
 	public static function display( $value ): string { return in_array( $value, self::DISPLAYS, true ) ? $value : 'auto'; }
 
@@ -208,9 +200,7 @@ final class Hub_Accounts {
 		return array( 'id' => $id, 'protocol' => 'panapay', 'account_name' => '', 'enabled' => 'no', 'title' => 'Credit card',
 			'description' => 'Continue to the secure payment page to pay for your order.', 'gateway' => '', 'mchid' => '', 'secret' => '',
 			'mode' => '2', 'tag' => '', 'test_mode' => 'yes', 'payment_hosts' => array(), 'payment_icons' => array(), 'iframe_height' => 530,
-			'all_sites' => 'yes', 'sites' => array(), 'archived' => 'no', 'deleted' => 'no', 'purged' => 'no', 'display' => 'auto',
-			// ultipay 专用：平台公钥（公开资料，用于验回调签名）和这条付款方式独有的回调地址 token。
-			'platform_key' => '', 'notify_token' => '' );
+			'all_sites' => 'yes', 'sites' => array(), 'archived' => 'no', 'deleted' => 'no', 'purged' => 'no', 'display' => 'auto' );
 	}
 
 	/**
@@ -233,9 +223,7 @@ final class Hub_Accounts {
 		$config['sites'] = self::site_ids( $raw['sites'] );
 		$config['id'] = $raw['id'];
 		$config['account_id'] = $raw['id'];
-		$config['protocol'] = self::protocol( $raw['protocol'] ?? 'panapay' );
-		$config['platform_key'] = self::key_text( $raw['platform_key'] ?? '' );
-		$config['notify_token'] = self::token_text( $raw['notify_token'] ?? '' );
+		$config['protocol'] = 'panapay';
 		$config['account_name'] = self::plain( $raw['account_name'], 120 );
 		$config['title'] = self::plain( $raw['title'], 120 );
 		$config['description'] = self::plain( $raw['description'], 1000 );
@@ -277,26 +265,7 @@ final class Hub_Accounts {
 	}
 
 	private static function candidate( array $candidate, array $input ): array {
-		// 协议只在新增时定，已有的付款方式不能改协议：在途付款和历史记录都按原协议解读。
-		$protocol = self::protocol( $candidate['protocol'] ?? 'panapay' );
-		if ( isset( $input['protocol'] ) ) {
-			if ( ! in_array( $input['protocol'], self::PROTOCOLS, true ) ) { throw new \InvalidArgumentException( 'Payment protocol is invalid.' ); }
-			if ( '' === ( $candidate['gateway'] ?? '' ) && '' === ( $candidate['mchid'] ?? '' ) ) { $protocol = $input['protocol']; }
-			elseif ( $input['protocol'] !== $protocol ) { throw new \InvalidArgumentException( 'Payment protocol cannot be changed.' ); }
-		}
-		$candidate['protocol'] = $protocol;
-		if ( 'ultipay' === $protocol ) {
-			if ( array_key_exists( 'platform_key', $input ) ) { $candidate['platform_key'] = self::key_text( $input['platform_key'], true ); }
-			// 回调地址里的 token：自己生成一次，之后保持不变；要换就把这个字段清空再保存。
-			if ( array_key_exists( 'notify_token_reset', $input ) && in_array( $input['notify_token_reset'], array( '1', 1, 'yes', true ), true ) ) { $candidate['notify_token'] = ''; }
-			if ( '' === self::token_text( $candidate['notify_token'] ?? '' ) ) { $candidate['notify_token'] = bin2hex( random_bytes( 16 ) ); }
-			// Ultipay 收银台只走跳转：它不保证能被嵌入，也没有返回地址参数。
-			$candidate['display'] = 'redirect';
-			$candidate['iframe_height'] = self::height( $candidate['iframe_height'] ?? 530 );
-		} else {
-			$candidate['platform_key'] = '';
-			$candidate['notify_token'] = '';
-		}
+		if ( isset( $input['protocol'] ) && 'panapay' !== $input['protocol'] ) { throw new \InvalidArgumentException( 'Payment protocol is invalid.' ); }
 		foreach ( array( 'enabled', 'test_mode', 'all_sites' ) as $key ) {
 			if ( array_key_exists( $key, $input ) ) { $candidate[ $key ] = self::flag( $input[ $key ] ) ? 'yes' : 'no'; }
 		}
@@ -331,8 +300,6 @@ final class Hub_Accounts {
 			if ( ! is_string( $input['secret'] ) || strlen( $input['secret'] ) > 1024 || preg_match( '/[\x00-\x1f\x7f]/', $input['secret'] ) ) { throw new \InvalidArgumentException( 'Payment signing settings are invalid.' ); }
 			if ( '' !== $input['secret'] && ! ( 'default' === $candidate['id'] && Hub_Settings::server_override( 'PC_PANAPAY_SECRET' ) ) ) { $candidate['secret'] = Crypto::encrypt( $input['secret'], 'secret' ); }
 		}
-		// 放在展示字段处理之后：Ultipay 的打开方式不接受页面选择。
-		if ( 'ultipay' === $candidate['protocol'] ) { $candidate['display'] = 'redirect'; }
 		$config = self::configuration( $candidate );
 		$candidate['gateway'] = 'default' === $candidate['id'] && Hub_Settings::server_override( 'PC_PANAPAY_GATEWAY' ) ? $candidate['gateway'] : $config['gateway'];
 		$candidate['payment_hosts'] = $config['payment_hosts'];
@@ -341,13 +308,7 @@ final class Hub_Accounts {
 	}
 
 	private static function validate_enabled( array $raw, array $config ): void {
-		if ( 'ultipay' === ( $config['protocol'] ?? 'panapay' ) ) {
-			// Ultipay 建单不验签，所以不要求签名密钥；但回调入口的 token 必须有。
-			if ( '' === $config['gateway'] || '' === $config['mchid'] || '' === $config['notify_token'] ) { throw new \InvalidArgumentException( 'Complete the gateway, merchant and callback settings before enabling payment.' ); }
-			if ( '' !== $config['platform_key'] && '' === Ultipay_Signature::public_key( $config['platform_key'] ) ) { throw new \InvalidArgumentException( 'Payment platform public key is invalid.' ); }
-		} elseif ( '' === $config['gateway'] || '' === $config['mchid'] || '' === $config['secret'] ) {
-			throw new \InvalidArgumentException( 'Complete the gateway, merchant and signing settings before enabling payment.' );
-		}
+		if ( '' === $config['gateway'] || '' === $config['mchid'] || '' === $config['secret'] ) { throw new \InvalidArgumentException( 'Complete the gateway, merchant and signing settings before enabling payment.' ); }
 		if ( count( self::trusted_hosts( $config ) ) > 32 ) { throw new \InvalidArgumentException( 'Payment host trust must contain no more than 32 unique hosts including the gateway.' ); }
 		if ( ! $config['all_sites'] && ! $config['sites'] ) { throw new \InvalidArgumentException( 'Select at least one store before enabling payment.' ); }
 		if ( $config['test_mode'] && 'production' === wp_get_environment_type() ) { throw new \InvalidArgumentException( 'Test payments cannot be enabled in production.' ); }
@@ -376,7 +337,7 @@ final class Hub_Accounts {
 		if ( ! is_array( $book ) || 1 !== ( $book['version'] ?? null ) || ! is_int( $book['revision'] ?? null ) || $book['revision'] < 1
 			|| ! is_array( $book['accounts'] ?? null ) || count( $book['accounts'] ) > self::LIMIT || ! isset( $book['accounts']['default'] ) ) { throw new \RuntimeException( 'Payment settings cannot be read.' ); }
 		foreach ( $book['accounts'] as $id => &$raw ) {
-			if ( ! is_string( $id ) || ! self::valid_id( $id ) || ! is_array( $raw ) || $id !== ( $raw['id'] ?? null ) || ! in_array( $raw['protocol'] ?? null, self::PROTOCOLS, true ) ) { throw new \RuntimeException( 'Payment settings cannot be read.' ); }
+			if ( ! is_string( $id ) || ! self::valid_id( $id ) || ! is_array( $raw ) || $id !== ( $raw['id'] ?? null ) || 'panapay' !== ( $raw['protocol'] ?? null ) ) { throw new \RuntimeException( 'Payment settings cannot be read.' ); }
 			$raw = array_merge( self::defaults( $id ), array_intersect_key( $raw, self::defaults( $id ) ) );
 			// A deleted identity remains available to historical receipts, always closed. Reads do not migrate options.
 			if ( self::flag( $raw['deleted'] ) ) { $raw['enabled'] = 'no'; $raw['archived'] = 'yes'; }
@@ -408,20 +369,6 @@ final class Hub_Accounts {
 		if ( (string) $current !== (string) $value ) { throw new \InvalidArgumentException( 'Payment settings changed. Reload before saving again.' ); }
 	}
 	private static function valid_id( string $id ): bool { return 'default' === $id || 1 === preg_match( '/\A[a-f0-9]{32}\z/', $id ); }
-	/**
-	 * 平台公钥：公开资料，原样保存（单行 ssh-ed25519 或 PEM）。
-	 * 读配置时只看长度和字符；$strict 用于保存时真正解析一次，解不出来就不收。
-	 */
-	private static function key_text( $value, bool $strict = false ): string {
-		if ( ! is_string( $value ) || strlen( $value ) > 4096 || preg_match( '/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/', $value ) ) { throw new \InvalidArgumentException( 'Payment platform public key is invalid.' ); }
-		$value = trim( $value );
-		if ( $strict && '' !== $value && '' === Ultipay_Signature::public_key( $value ) ) { throw new \InvalidArgumentException( 'Payment platform public key is invalid.' ); }
-		return $value;
-	}
-	private static function token_text( $value ): string {
-		if ( ! is_string( $value ) ) { return ''; }
-		return 1 === preg_match( '/\A[a-f0-9]{32}\z/D', $value ) ? $value : '';
-	}
 	private static function flag( $value ): bool {
 		if ( ! in_array( $value, array( true, false, 'yes', 'no', '1', '0', 1, 0, '' ), true ) ) { throw new \InvalidArgumentException( 'Payment settings are invalid.' ); }
 		return in_array( $value, array( true, 'yes', '1', 1 ), true );

@@ -48,7 +48,7 @@ EOF
   return $bad
 }
 
-components_for() { case "$1" in hq) echo "plugins/peptide-hq plugins/peptide-panapay plugins/peptide-ops";; *) echo "plugins/peptide-core plugins/peptide-panapay plugins/peptide-ops themes/peptide-site";; esac; }
+components_for() { case "$1" in hq) echo "plugins/peptide-hq plugins/peptide-panapay plugins/peptide-ultipay plugins/peptide-ops";; *) echo "plugins/peptide-core plugins/peptide-panapay plugins/peptide-ultipay plugins/peptide-ops themes/peptide-site";; esac; }
 
 swap_back() { # 把备份换回去
   local role comp dest

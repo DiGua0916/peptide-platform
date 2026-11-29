@@ -54,7 +54,7 @@ SLUG_RE = re.compile(r'[a-z0-9][a-z0-9._-]{0,63}')
 STORE_RE = re.compile(r's[0-9]{4}')
 SHA_RE = re.compile(r'[0-9a-f]{64}')
 # Platform plugins are shipped by releases; a third-party package may never shadow them.
-RESERVED = {'peptide-core', 'peptide-panapay', 'peptide-ops', 'peptide-hq', 'woocommerce',
+RESERVED = {'peptide-core', 'peptide-panapay', 'peptide-ultipay', 'peptide-ops', 'peptide-hq', 'woocommerce',
             'fluent-smtp', 'sqlite-database-integration', 'index.php', 'akismet', 'hello.php'}
 REQUEST_FIELDS = {'version', 'operation_id', 'actor_id', 'site_id', 'uuid', 'action', 'plugin', 'package'}
 RESULT_FIELDS = {'operation_id', 'site_id', 'uuid', 'action', 'plugin', 'state', 'version', 'name',

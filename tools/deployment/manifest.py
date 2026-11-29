@@ -20,6 +20,7 @@ COMPONENTS = {
     "peptide-hq": "wp-content/plugins/peptide-hq/",
     "peptide-ops": "wp-content/plugins/peptide-ops/",
     "peptide-panapay": "wp-content/plugins/peptide-panapay/",
+    "peptide-ultipay": "wp-content/plugins/peptide-ultipay/",
     "peptide-site": "wp-content/themes/peptide-site/",
     "wp-capi-stealth-bridge": "wp-content/plugins/wp-capi-stealth-bridge/",
 }
@@ -28,6 +29,7 @@ MAIN = {
     "peptide-hq": "peptide-hq.php",
     "peptide-ops": "peptide-ops.php",
     "peptide-panapay": "peptide-panapay.php",
+    "peptide-ultipay": "peptide-ultipay.php",
     "peptide-site": "style.css",
     "wp-capi-stealth-bridge": "wp-capi-stealth-bridge.php",
 }

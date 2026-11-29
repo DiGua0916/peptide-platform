@@ -10,11 +10,11 @@
  * 验签必然失败——文档也明确说「紧凑 JSON 不等于自行按键排序」。所以这里
  * 用一个最小的 JSON 扫描器，把 data 这个成员的原始子串原样切出来验。
  */
-namespace VialCove\Panapay;
+namespace VialCove\Ultipay;
 
 defined( 'ABSPATH' ) || exit;
 
-final class Ultipay_Signature {
+final class Signature {
 
 	/** 32 字节原始公钥；取不出来就返回空串（不抛，调用方按「没配公钥」处理）。 */
 	public static function public_key( string $text ): string {

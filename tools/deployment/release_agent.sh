@@ -23,7 +23,7 @@ die() { echo "失败：$*" >&2; exit 1; }
 cmd="${1:-}"; shift || true
 
 label_ok() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$ ]] || die "版本标签不合法：$1"; }
-comp_ok() { [[ "$1" == "plugins/$BRIDGE" || "$1" =~ ^(plugins|themes)/peptide-(core|hq|panapay|ops|site)$ ]] || die "不认识的组件：$1"; }
+comp_ok() { [[ "$1" == "plugins/$BRIDGE" || "$1" =~ ^(plugins|themes)/peptide-(core|hq|panapay|ultipay|ops|site)$ ]] || die "不认识的组件：$1"; }
 root_ok() { # 站点根目录必须真的是一个 WordPress 安装
   [ -n "$1" ] && [ -d "$1/wp-content" ] && [ -f "$1/wp-includes/version.php" ] || die "不是 WordPress 站点根目录：$1"
 }

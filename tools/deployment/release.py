@@ -35,8 +35,8 @@ sys.path.insert(0, HERE)
 import manifest as manifest_lib  # noqa: E402
 
 BRIDGE = "wp-capi-stealth-bridge"
-STORE_COMPONENTS = ["plugins/peptide-core", "plugins/peptide-panapay", "plugins/peptide-ops", f"plugins/{BRIDGE}", "themes/peptide-site"]
-HQ_COMPONENTS = ["plugins/peptide-hq", "plugins/peptide-panapay", "plugins/peptide-ops", f"plugins/{BRIDGE}"]
+STORE_COMPONENTS = ["plugins/peptide-core", "plugins/peptide-panapay", "plugins/peptide-ultipay", "plugins/peptide-ops", f"plugins/{BRIDGE}", "themes/peptide-site"]
+HQ_COMPONENTS = ["plugins/peptide-hq", "plugins/peptide-panapay", "plugins/peptide-ultipay", "plugins/peptide-ops", f"plugins/{BRIDGE}"]
 REMOTE_DIR = "/var/tmp/vialcove-release-tools"
 
 

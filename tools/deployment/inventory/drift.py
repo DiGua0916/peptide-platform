@@ -25,6 +25,7 @@ COMPONENTS = {
     "peptide-core": "wp-content/plugins/peptide-core/",
     "peptide-hq": "wp-content/plugins/peptide-hq/",
     "peptide-panapay": "wp-content/plugins/peptide-panapay/",
+    "peptide-ultipay": "wp-content/plugins/peptide-ultipay/",
     "peptide-ops": "wp-content/plugins/peptide-ops/",
     "peptide-site": "wp-content/themes/peptide-site/",
     "wp-capi-stealth-bridge": "wp-content/plugins/wp-capi-stealth-bridge/",
@@ -34,8 +35,8 @@ COMPONENTS = {
 EXCLUDED_DIRS = {"tests", "node_modules", "vendor", "uploads", "cache", "backups", "private", "__pycache__"}
 # 每类副本应该有哪些组件。
 EXPECTED = {
-    "store": ["peptide-core", "peptide-panapay", "peptide-ops", "peptide-site", "wp-capi-stealth-bridge"],
-    "hq": ["peptide-hq", "peptide-panapay", "peptide-ops", "wp-capi-stealth-bridge"],
+    "store": ["peptide-core", "peptide-panapay", "peptide-ultipay", "peptide-ops", "peptide-site", "wp-capi-stealth-bridge"],
+    "hq": ["peptide-hq", "peptide-panapay", "peptide-ultipay", "peptide-ops", "wp-capi-stealth-bridge"],
 }
 STATUS_TEXT = {
     "same": "一致",

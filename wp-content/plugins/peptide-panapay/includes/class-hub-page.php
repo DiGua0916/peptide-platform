@@ -117,10 +117,7 @@ final class Hub_Page {
 			'Payment account was not found.' => '找不到这个付款方式，请刷新列表后重新选择。',
 			'Archived payment accounts cannot be edited.' => '这个付款方式已归档，请添加新的付款方式。',
 			'The payment account limit has been reached.' => '最多保留 20 个付款方式，包括归档及已删除记录。可恢复已有方式，或联系管理员处理容量。',
-			'Payment protocol is invalid.' => '只支持已提供文档的接入协议，请重新选择。',
-			'Payment protocol cannot be changed.' => '已有付款方式不能改接入协议。请新增一个付款方式，核对无误后再把旧的归档。',
-			'Complete the gateway, merchant and callback settings before enabling payment.' => '开启收款前，请补齐网关地址和商户号；回调地址的 token 会在保存时自动生成。',
-			'Payment platform public key is invalid.' => '平台公钥读不出来。请从收单方门户复制单行 ssh-ed25519，或粘贴完整 PEM；这里填公钥，不要填密钥。',
+			'Payment protocol is invalid.' => '当前仅支持已提供文档的网关协议，请核对接入资料。',
 			'Panapay gateway must be a public HTTPS origin.' => '网关须填写可公开访问的 HTTPS 地址，不包含路径或查询参数。',
 			'Payment host trust must contain no more than 32 unique hosts including the gateway.' => '可信收银台域名与网关域名合计最多 32 个，请减少额外域名后重试。',
 			'Payment settings were not saved.' => '付款方式未保存，请稍后重试。',
@@ -317,15 +314,6 @@ final class Hub_Page {
 		$catalog = self::icon_catalog();
 		$selected_icons = $raw['payment_icons'];
 		$has_secret = ( 'default' === $id && Hub_Settings::server_override( 'PC_PANAPAY_SECRET' ) ) || '' !== $raw['secret'];
-		$protocol = Hub_Accounts::protocol( $raw['protocol'] ?? 'panapay' );
-		// 协议只在新增时能选：已有付款方式的在途付款和历史记录都按原协议解读。
-		$protocol_locked = '' !== $id;
-		$protocol_names = array( 'panapay' => '网关协议（createPayment）', 'ultipay' => 'Ultipay 收银台（/api/public/checkouts）' );
-		$notify_url = 'ultipay' === $protocol && '' !== (string) ( $raw['notify_token'] ?? '' ) ? Ultipay_Notify::url( (string) $raw['notify_token'] ) : '';
-		// 编辑已有付款方式时只渲染它自己协议的字段；新增时两套都渲染，由 hub.js 按选择切换
-		// （没有 JavaScript 时两套都提交也不会出错：不属于该协议的字段在保存时会被忽略或清空）。
-		$show_panapay = ! $protocol_locked || 'panapay' === $protocol;
-		$show_ultipay = ! $protocol_locked || 'ultipay' === $protocol;
 		?>
 		<div class="pc-pay-method-heading"><p class="pc-pay-muted">添加支付方提供的收款参数，保存后自动同步至授权店铺。每种付款方式单独记录。</p>
 			<div class="pc-pay-method-actions"><a class="button" href="<?php echo esc_url( self::url() ); ?>"<?php echo ! $show_deleted ? ' aria-current="page"' : ''; ?>>付款方式（<?php echo (int) ( count( $accounts ) - $deleted_count ); ?>）</a><a class="button" href="<?php echo esc_url( self::url( array( 'deleted' => '1' ) ) ); ?>"<?php echo $show_deleted ? ' aria-current="page"' : ''; ?>>已删除（<?php echo (int) $deleted_count; ?>）</a>
@@ -355,39 +343,20 @@ final class Hub_Page {
 		<?php if ( '' !== $editing && ! $edit_valid ) : ?><p role="alert">这个付款方式不存在或已归档，请从列表重新选择。</p><?php endif; ?>
 		<dialog id="pc-pay-account-dialog" class="pc-pay-account-dialog" <?php echo $auto_open && ( '' === $editing || $edit_valid ) ? 'open' : ''; ?> aria-labelledby="pc-pay-account-title" aria-describedby="pc-pay-account-help" data-pc-pay-account-dialog data-auto-open="<?php echo $auto_open && ( '' === $editing || $edit_valid ) ? '1' : '0'; ?>">
 		<form id="pc-pay-config" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="pc-pay-config">
-			<input type="hidden" name="action" value="pc_panapay_hub_save"><input type="hidden" name="account_id" value="<?php echo esc_attr( $id ); ?>"><input type="hidden" name="revision" value="<?php echo esc_attr( (string) $revision ); ?>"><?php if ( $protocol_locked ) : ?><input type="hidden" name="protocol" value="<?php echo esc_attr( $protocol ); ?>"><?php endif; ?><?php wp_nonce_field( 'pc_panapay_hub_save' ); ?>
-			<header class="pc-pay-dialog-header"><div><h2 id="pc-pay-account-title"><?php echo '' === $id ? '添加付款方式' : '编辑付款方式'; ?></h2><p id="pc-pay-account-help">接入协议：<?php echo esc_html( $protocol_names[ $protocol ] ?? $protocol ); ?><?php echo $protocol_locked ? '（已有付款方式不能改协议）' : ''; ?></p></div><a href="<?php echo esc_url( self::url() ); ?>" class="pc-pay-dialog-close" aria-label="取消编辑并关闭" data-pc-pay-cancel><svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></a></header>
+			<input type="hidden" name="action" value="pc_panapay_hub_save"><input type="hidden" name="account_id" value="<?php echo esc_attr( $id ); ?>"><input type="hidden" name="revision" value="<?php echo esc_attr( (string) $revision ); ?>"><input type="hidden" name="protocol" value="panapay"><?php wp_nonce_field( 'pc_panapay_hub_save' ); ?>
+			<header class="pc-pay-dialog-header"><div><h2 id="pc-pay-account-title"><?php echo '' === $id ? '添加付款方式' : '编辑付款方式'; ?></h2><p id="pc-pay-account-help">接入协议：网关协议（当前文档）</p></div><a href="<?php echo esc_url( self::url() ); ?>" class="pc-pay-dialog-close" aria-label="取消编辑并关闭" data-pc-pay-cancel><svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></a></header>
 			<div class="pc-pay-dialog-scroll">
 				<?php if ( $account_error ) : ?><p role="alert" class="pc-pay-dialog-error"><?php echo esc_html( $notice['message'] ); ?> 输入没有保存，请核对后重新填写。</p><?php endif; ?>
 				<fieldset class="pc-pay-account-fields"><legend>付款资料</legend><div class="pc-pay-fields">
-					<?php if ( ! $protocol_locked ) : ?>
-					<div class="pc-pay-field"><label for="pc-pay-protocol">接入协议</label><select id="pc-pay-protocol" name="protocol" data-pc-pay-protocol><?php foreach ( $protocol_names as $pc_proto => $pc_name ) : ?><option value="<?php echo esc_attr( $pc_proto ); ?>" <?php selected( $protocol, $pc_proto ); ?>><?php echo esc_html( $pc_name ); ?></option><?php endforeach; ?></select><p class="pc-pay-muted">保存后不能再改。网关协议需要签名密钥；Ultipay 建单不验签，只需要商户号、平台公钥和回调地址。</p></div>
-					<?php endif; ?>
 					<?php self::field( 'account_name', '内部名称', $raw, '例如：主收款账号', '仅总后台可见，用于区分不同账号。', 120 ); ?>
 					<?php self::field( 'title', '买家看到的付款名称', $raw, '例如：Credit card', '', 120 ); ?>
 					<?php self::field( 'gateway', '网关地址', $raw, 'https://gateway.example.com', '填写支付方提供的 HTTPS 地址。', 2048 ); ?>
 					<?php self::field( 'mchid', '商户号', $raw, '', '', 128 ); ?>
-					<?php if ( $show_panapay ) : ?>
-					<div class="pc-pay-field" data-pc-pay-when="panapay"><label for="pc-pay-secret">签名密钥</label><input type="password" id="pc-pay-secret" name="secret" value="" autocomplete="new-password" maxlength="1024" <?php disabled( 'default' === $id && Hub_Settings::server_override( 'PC_PANAPAY_SECRET' ) ); ?>><p class="pc-pay-muted"><?php echo $has_secret ? '已有密钥，留空保留。密钥不会回显。' : '由支付方提供，仅加密保存在总后台。'; ?></p></div>
-					<?php endif; ?>
-					<?php if ( $show_panapay ) : ?>
-					<?php self::field( 'tag', '渠道标识（tag）', $raw, '', '支付方要求时填写。', 255, 'panapay' ); ?>
-					<?php endif; ?>
-					<?php if ( $show_panapay ) : ?>
-					<div class="pc-pay-field" data-pc-pay-when="panapay"><label for="pc-pay-mode">请求模式</label><select id="pc-pay-mode" name="mode"><option value="2" <?php selected( $raw['mode'], '2' ); ?>>异步（2）</option><option value="1" <?php selected( $raw['mode'], '1' ); ?>>同步（1）</option></select><p class="pc-pay-muted">按支付方要求选择；浏览器跳转不会标记订单已付款。</p></div>
-					<?php endif; ?>
-					<?php if ( $show_panapay ) : ?>
-					<div class="pc-pay-field" data-pc-pay-when="panapay"><label for="pc-pay-display">收银台打开方式</label><select id="pc-pay-display" name="display"><?php $pc_display = Hub_Accounts::display( $raw['display'] ?? 'auto' ); foreach ( array( 'auto' => '按支付方返回（推荐）', 'iframe' => '嵌入结账页', 'redirect' => '跳转到收银台' ) as $pc_value => $pc_label ) : ?><option value="<?php echo esc_attr( $pc_value ); ?>" <?php selected( $pc_display, $pc_value ); ?>><?php echo esc_html( $pc_label ); ?></option><?php endforeach; ?></select><p class="pc-pay-muted">嵌入：顾客留在店铺页面付款，部分收银台、银行验证或钱包可能打不开，启用前请先用手机测试。钱包类建议选跳转。</p></div>
-					<?php endif; ?>
-					<?php if ( $show_panapay ) : ?>
-					<div class="pc-pay-field" data-pc-pay-when="panapay"><label for="pc-pay-height">嵌入收银台高度</label><div class="pc-pay-number-unit"><input id="pc-pay-height" type="number" name="iframe_height" min="320" max="1600" step="1" required value="<?php echo esc_attr( (string) $raw['iframe_height'] ); ?>"><span>px</span></div><p class="pc-pay-muted">以嵌入方式打开收银台时生效，默认 530。</p></div>
-					<?php endif; ?>
-					<?php if ( $show_ultipay ) : ?>
-					<div class="pc-pay-field pc-pay-field-wide" data-pc-pay-when="ultipay"><label for="pc-pay-platform-key">平台公钥（验回调签名）</label><textarea id="pc-pay-platform-key" name="platform_key" rows="2" maxlength="4096" placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…"><?php echo esc_textarea( (string) ( $raw['platform_key'] ?? '' ) ); ?></textarea><p class="pc-pay-muted">从收单方门户「我的商户 → Ed25519 签名」里复制单行 ssh-ed25519，或粘贴 PEM。这是公钥，不是密钥；留空表示回调按原始 JSON 接收（不验签）。只有在收单方那边保存了商户公钥、回调已变成 {data, sign} 之后再填这里。</p></div>
-					<?php endif; ?>
-					<?php if ( $show_ultipay ) : ?>
-					<div class="pc-pay-field pc-pay-field-wide" data-pc-pay-when="ultipay"><label for="pc-pay-notify-url">支付回调地址（填到收单方后台）</label><input type="text" id="pc-pay-notify-url" value="<?php echo esc_attr( '' !== $notify_url ? $notify_url : '保存后生成' ); ?>" readonly onclick="this.select()"><p class="pc-pay-muted">保存后把这整条地址（含 t= 参数）填进收单方后台的「支付回调」。地址里的 token 是这条付款方式独有的来源凭证，不要外发、不要去掉参数。<?php if ( '' !== $notify_url ) : ?><label class="pc-pay-inline-check"><input type="checkbox" name="notify_token_reset" value="1">重新生成 token（旧地址立即失效，需同步更新收单方后台）</label><?php endif; ?></p></div>
-					<?php endif; ?>
+					<div class="pc-pay-field"><label for="pc-pay-secret">签名密钥</label><input type="password" id="pc-pay-secret" name="secret" value="" autocomplete="new-password" maxlength="1024" <?php disabled( 'default' === $id && Hub_Settings::server_override( 'PC_PANAPAY_SECRET' ) ); ?>><p class="pc-pay-muted"><?php echo $has_secret ? '已有密钥，留空保留。密钥不会回显。' : '由支付方提供，仅加密保存在总后台。'; ?></p></div>
+					<?php self::field( 'tag', '渠道标识（tag）', $raw, '', '支付方要求时填写。', 255 ); ?>
+					<div class="pc-pay-field"><label for="pc-pay-mode">请求模式</label><select id="pc-pay-mode" name="mode"><option value="2" <?php selected( $raw['mode'], '2' ); ?>>异步（2）</option><option value="1" <?php selected( $raw['mode'], '1' ); ?>>同步（1）</option></select><p class="pc-pay-muted">按支付方要求选择；浏览器跳转不会标记订单已付款。</p></div>
+					<div class="pc-pay-field"><label for="pc-pay-display">收银台打开方式</label><select id="pc-pay-display" name="display"><?php $pc_display = Hub_Accounts::display( $raw['display'] ?? 'auto' ); foreach ( array( 'auto' => '按支付方返回（推荐）', 'iframe' => '嵌入结账页', 'redirect' => '跳转到收银台' ) as $pc_value => $pc_label ) : ?><option value="<?php echo esc_attr( $pc_value ); ?>" <?php selected( $pc_display, $pc_value ); ?>><?php echo esc_html( $pc_label ); ?></option><?php endforeach; ?></select><p class="pc-pay-muted">嵌入：顾客留在店铺页面付款，部分收银台、银行验证或钱包可能打不开，启用前请先用手机测试。钱包类建议选跳转。</p></div>
+					<div class="pc-pay-field"><label for="pc-pay-height">嵌入收银台高度</label><div class="pc-pay-number-unit"><input id="pc-pay-height" type="number" name="iframe_height" min="320" max="1600" step="1" required value="<?php echo esc_attr( (string) $raw['iframe_height'] ); ?>"><span>px</span></div><p class="pc-pay-muted">以嵌入方式打开收银台时生效，默认 530。</p></div>
 					<div class="pc-pay-field pc-pay-field-wide"><label for="pc-pay-description">付款说明</label><textarea id="pc-pay-description" name="description" maxlength="1000" rows="2"><?php echo esc_textarea( $raw['description'] ); ?></textarea></div>
 				</div></fieldset>
 				<fieldset class="pc-pay-account-fields pc-pay-switches"><legend>收款与店铺</legend>
@@ -436,9 +405,9 @@ final class Hub_Page {
 
 	private static function is_on( $value ): bool { return in_array( $value, array( 'yes', true, '1', 1 ), true ); }
 
-	private static function field( string $name, string $label, array $raw, string $placeholder = '', string $help = '', int $maxlength = 255, string $only = '' ): void {
+	private static function field( string $name, string $label, array $raw, string $placeholder = '', string $help = '', int $maxlength = 255 ): void {
 		$server = in_array( $name, array( 'gateway', 'mchid' ), true ) && 'default' === ( $raw['id'] ?? '' ) && Hub_Settings::server_override( 'PC_PANAPAY_' . strtoupper( $name ) );
-		echo '<div class="pc-pay-field"' . ( '' !== $only ? ' data-pc-pay-when="' . esc_attr( $only ) . '"' : '' ) . '><label for="pc-pay-' . esc_attr( $name ) . '">' . esc_html( $label ) . '</label><input type="text" id="pc-pay-' . esc_attr( $name ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( (string) ( $raw[ $name ] ?? '' ) ) . '" maxlength="' . esc_attr( (string) $maxlength ) . '" placeholder="' . esc_attr( $placeholder ) . '"' . disabled( $server, true, false ) . '>';
+		echo '<div class="pc-pay-field"><label for="pc-pay-' . esc_attr( $name ) . '">' . esc_html( $label ) . '</label><input type="text" id="pc-pay-' . esc_attr( $name ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( (string) ( $raw[ $name ] ?? '' ) ) . '" maxlength="' . esc_attr( (string) $maxlength ) . '" placeholder="' . esc_attr( $placeholder ) . '"' . disabled( $server, true, false ) . '>';
 		if ( $server || '' !== $help ) { echo '<p class="pc-pay-muted">' . esc_html( $server ? '由服务器配置提供。' : $help ) . '</p>'; }
 		echo '</div>';
 	}

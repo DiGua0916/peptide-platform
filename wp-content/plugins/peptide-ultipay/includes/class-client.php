@@ -22,18 +22,18 @@
  * - need_registration=true 而又没给 redirect_url 时返回 unknown 并记明细：补登记页在门户
  *   主机上，不在接口主机上，不能在这里凭空拼一个地址出来。
  */
-namespace VialCove\Panapay;
+namespace VialCove\Ultipay;
 
 defined( 'ABSPATH' ) || exit;
 
-final class Ultipay_Client {
+final class Client {
 
 	/** 最近一次建单的原始返回，只给总后台「支付中心」看失败原因用，不参与判断。 */
 	public static array $last = array();
 
 	public static function create( array $payload, array $config ): array {
 		self::$last = array();
-		$origin = Configuration::origin( (string) ( $config['gateway'] ?? '' ) );
+		$origin = Settings::origin( (string) ( $config['gateway'] ?? '' ) );
 		if ( '' === $origin ) { return array( 'state' => 'failed' ); }
 		$endpoint = $origin . '/api/public/checkouts';
 		// 本地策略先于传输，所以这时候收单方那边一定还没有会话。

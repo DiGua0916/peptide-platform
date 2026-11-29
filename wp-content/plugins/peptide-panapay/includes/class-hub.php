@@ -22,8 +22,6 @@ final class Hub {
 			register_rest_route( Hub_Protocol::NS, $route, array( 'methods' => 'POST', 'permission_callback' => array( self::class, 'permission' ), 'callback' => array( self::class, $method ) ) );
 		}
 		register_rest_route( Hub_Protocol::NS, '/hub/notify', array( 'methods' => 'POST', 'permission_callback' => '__return_true', 'callback' => array( self::class, 'notify' ) ) );
-		// Ultipay 的回调报文、签名和事件名都和原协议不同，单独一个入口，互不影响。
-		register_rest_route( Hub_Protocol::NS, Ultipay_Notify::ROUTE, array( 'methods' => 'POST', 'permission_callback' => '__return_true', 'callback' => array( Ultipay_Notify::class, 'handle' ) ) );
 		register_rest_route( Hub_Protocol::NS, '/hub/return', array( 'methods' => 'GET', 'permission_callback' => '__return_true', 'callback' => array( self::class, 'returned' ) ) );
 	}
 	public static function permission( \WP_REST_Request $request ) {
@@ -135,15 +133,10 @@ final class Hub {
 			try { $config = Hub_Accounts::load( $account ); }
 			catch ( \InvalidArgumentException $error ) { throw new Protocol_Error( 'store_payment_disabled', 403 ); }
 			$allowed = $config['all_sites'] || in_array( $site['id'], $config['sites'], true );
-			$protocol = 'ultipay' === ( $config['protocol'] ?? '' ) ? 'ultipay' : 'panapay';
-			// Ultipay 建单不验签，没有签名密钥；它必须有的是回调入口 token。
-			$credential = 'ultipay' === $protocol ? (string) ( $config['notify_token'] ?? '' ) : (string) $config['secret'];
-			if ( ! $allowed || ! $config['enabled'] || $config['archived'] || '' === $config['gateway'] || '' === $config['mchid'] || '' === $credential ) { throw new Protocol_Error( 'store_payment_disabled', 403 ); }
+			if ( ! $allowed || ! $config['enabled'] || $config['archived'] || '' === $config['gateway'] || '' === $config['mchid'] || '' === $config['secret'] ) { throw new Protocol_Error( 'store_payment_disabled', 403 ); }
 			if ( ( $config['test_mode'] && 'production' === wp_get_environment_type() ) || ( ! $config['test_mode'] && ( 'https' !== wp_parse_url( home_url(), PHP_URL_SCHEME ) || 'https' !== wp_parse_url( Hub_Urls::management( $site ), PHP_URL_SCHEME ) || 'https' !== wp_parse_url( Hub_Urls::public_url( $site ), PHP_URL_SCHEME ) ) ) ) { throw new Protocol_Error( 'environment_not_ready', 503 ); }
 			$p = self::payload( $input, $site );
-			// 商户站点绑定只对原协议有意义：那个协议要把店铺域名作为商户站点发给收单方。
-			// Ultipay 的请款里没有这个字段，商户身份完全由总后台保存的商户号决定，所以不套这道检查。
-			$provider_site = 'ultipay' === $protocol ? '' : self::provider_site( $site, $account );
+			$provider_site = self::provider_site( $site, $account );
 			$reference = $p['order_id']; $parsed = Session_Service::parse_reference( $reference );
 			$legacy_hash = hash( 'sha256', Hub_Protocol::json( $p ) );
 			$hash = hash( 'sha256', Hub_Protocol::json( array( 'account_id' => $account, 'payload' => $p ) ) );
@@ -153,26 +146,13 @@ final class Hub {
 			$ref = self::new_ref( (int) $site['id'], (int) $parsed['order_id'] ); $token = bin2hex( random_bytes( 24 ) );
 			$record = array( 'ref' => $ref, 'site_id' => $site['id'], 'site_uuid' => $site['uuid'], 'order_id' => $parsed['order_id'], 'local_reference' => $reference, 'account_id' => $account,
 				'request_hash' => $hash, 'state' => 'creating', 'owner_token' => bin2hex( random_bytes( 16 ) ), 'amount' => $p['amount'], 'currency' => $p['currency'],
-				// 这次付款用来核验收单方通知的凭据：原协议是 HMAC 签名密钥，Ultipay 是平台公钥。
-				// 两种都冻结在这笔付款上，账户之后改了也不影响在途付款。
-				'secret_box' => Crypto::encrypt( 'ultipay' === $protocol ? (string) ( $config['platform_key'] ?? '' ) : $config['secret'], 'hub-provider' ), 'link_key_box' => Crypto::encrypt( Hub_Protocol::event_key( $a['key'] ), 'hub-link' ),
+				'secret_box' => Crypto::encrypt( $config['secret'], 'hub-provider' ), 'link_key_box' => Crypto::encrypt( Hub_Protocol::event_key( $a['key'] ), 'hub-link' ),
 				'scope_hash' => hash( 'sha256', $config['gateway'] . '|' . $config['mchid'] ), 'checkout_box' => '',
-				'hosts_box' => Crypto::encrypt( Hub_Protocol::json( array( 'gateway' => $config['gateway'], 'payment_hosts' => $config['payment_hosts'], 'protocol' => $protocol, 'mchid' => $config['mchid'] ) ), 'hub-hosts' ),
+				'hosts_box' => Crypto::encrypt( Hub_Protocol::json( array( 'gateway' => $config['gateway'], 'payment_hosts' => $config['payment_hosts'] ) ), 'hub-hosts' ),
 				'return_box' => Crypto::encrypt( $p['return_url'], 'hub-return' ),
 				'return_token_hash' => hash( 'sha256', $token ), 'type' => '', 'test_mode' => $config['test_mode'] ? 1 : 0, 'created_at' => time(), 'updated_at' => time() );
 			$reserved = Hub_Store::reserve( $record, $legacy_hash );
-			if ( $reserved['winner'] && 'ultipay' === $protocol ) {
-				// Ultipay：JSON 建单，不签名、不传通知地址（回调地址在收单方后台配），也没有返回地址参数。
-				// 顾客付完留在收单方页面，订单只认回调——这是协议本身的限制，不要在这里造参数。
-				$p['order_id'] = $ref;
-				$p['customer_id'] = Ultipay_Client::customer_id( (string) $site['uuid'], (string) $p['email'] );
-				$response = Ultipay_Client::create( $p, $config );
-				if ( 'created' === ( $response['state'] ?? '' ) ) { $response['type'] = 'redirect'; }
-				Hub_Details::record( $ref, 'create', 'created' === ( $response['state'] ?? '' )
-					? ( ! empty( $response['need_registration'] ) ? '已建请款（需补登记）' : '已建请款' )
-					: ( 'failed' === ( $response['state'] ?? '' ) ? '创建失败' : '创建结果待核对' ), Ultipay_Client::$last );
-				Hub_Store::finish_create( $record, $response );
-			} elseif ( $reserved['winner'] ) {
+			if ( $reserved['winner'] ) {
 				$p['site'] = $provider_site; $p['order_id'] = $ref;
 				$p['notify_url'] = add_query_arg( 'rest_route', '/' . Hub_Protocol::NS . '/hub/notify', home_url( '/' ) );
 				$p['return_url'] = add_query_arg( array( 'rest_route' => '/' . Hub_Protocol::NS . '/hub/return', 'reference' => $ref, 'token' => $token ), home_url( '/' ) );
@@ -274,7 +254,7 @@ final class Hub {
 	private static function checkout_trust( array $row ): array {
 		if ( is_string( $row['hosts_box'] ?? null ) && '' !== $row['hosts_box'] ) {
 			$trust = json_decode( Crypto::decrypt( $row['hosts_box'], 'hub-hosts' ), true, 8, JSON_THROW_ON_ERROR );
-			if ( ! is_array( $trust ) || array_diff( array_keys( $trust ), array( 'gateway', 'payment_hosts', 'protocol', 'mchid' ) )
+			if ( ! is_array( $trust ) || array_diff( array_keys( $trust ), array( 'gateway', 'payment_hosts' ) )
 				|| ! is_string( $trust['gateway'] ?? null ) || ! is_array( $trust['payment_hosts'] ?? null ) ) { throw new \RuntimeException( 'hub_checkout_trust_unavailable' ); }
 			return $trust;
 		}
@@ -329,7 +309,7 @@ final class Hub {
 		} catch ( \Throwable $e ) { return new \WP_REST_Response( 'notification_not_accepted', $e instanceof Protocol_Error ? $e->getCode() : 503 ); }
 	}
 	public static function serve_notification( $served, $result, $request, $server ) {
-		if ( ! in_array( $request->get_route(), array( '/' . Hub_Protocol::NS . '/hub/notify', '/' . Hub_Protocol::NS . Ultipay_Notify::ROUTE ), true ) ) { return $served; }
+		if ( '/' . Hub_Protocol::NS . '/hub/notify' !== $request->get_route() ) { return $served; }
 		if ( ! headers_sent() ) { header( 'Content-Type: text/plain; charset=UTF-8' ); header( 'Cache-Control: no-store, private' ); header( 'X-Robots-Tag: noindex, nofollow' ); }
 		$data = $result->get_data(); echo is_string( $data ) ? $data : 'notification_not_accepted';
 		return true;

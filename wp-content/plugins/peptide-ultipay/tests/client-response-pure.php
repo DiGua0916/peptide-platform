@@ -1,7 +1,7 @@
 <?php
 /**
- * Ultipay_Client 建单请求体与返回判定，只对合成传输。
- * Run: php ultipay-client-response-pure.php   （需要 mbstring）
+ * Client 建单请求体与返回判定，只对合成传输。
+ * Run: php client-response-pure.php   （需要 mbstring）
  * 不加载 WordPress、数据库、商户凭据，也不发真实 HTTP。
  */
 namespace {
@@ -26,14 +26,14 @@ namespace {
 	function wp_remote_retrieve_body( array $response ) { return $response['body']; }
 	function wp_parse_url( string $url, int $component = -1 ) { return parse_url( $url, $component ); }
 }
-namespace VialCove\Panapay {
-	final class Configuration {
+namespace VialCove\Ultipay {
+	final class Settings {
 		public static function origin( string $value ): string { return 'https://ckt.example.invalid' === $value ? $value : ''; }
 	}
 }
 namespace {
-	use VialCove\Panapay\Ultipay_Client;
-	require dirname( __DIR__ ) . '/includes/class-ultipay-client.php';
+	use VialCove\Ultipay\Client;
+	require dirname( __DIR__ ) . '/includes/class-client.php';
 
 	$checks = 0;
 	function check( string $name, bool $condition ): void {
@@ -53,7 +53,7 @@ namespace {
 		$GLOBALS['policy_blocked'] = false;
 		$GLOBALS['transport_response'] = $response;
 		$GLOBALS['transport_calls'] = 0;
-		return Ultipay_Client::create( array_merge( order(), $overrides ), $config );
+		return Client::create( array_merge( order(), $overrides ), $config );
 	}
 	function json( array $data, int $code = 200 ): array {
 		return array( 'code' => $code, 'body' => json_encode( $data, JSON_THROW_ON_ERROR ) );
@@ -84,13 +84,13 @@ namespace {
 	check( '建单成功', 'created' === $result['state'] && 'redirect' === $result['type'] );
 	check( '收银台地址原样带回', 'https://ckt.example.invalid/pay/abc' === $result['url'] );
 	check( '记下收单方订单号', '123' === $result['provider_order_id'] );
-	check( '诊断不回显收银台路径', '（ckt.example.invalid）' === Ultipay_Client::$last['redirect_url'] );
+	check( '诊断不回显收银台路径', '（ckt.example.invalid）' === Client::$last['redirect_url'] );
 
 	// ---- 补登记 ----
 	// 补登记页在门户主机上，不在接口主机上：没给地址就只能待核对，不能凭空拼一个。
 	$result = run( json( array_merge( $ok, array( 'need_registration' => true, 'redirect_url' => '' ) ) ) );
 	check( '需补登记但没给地址 → 待核对', 'unknown' === $result['state'] && ! isset( $result['url'] ) );
-	check( '待核对时记下原因', isset( Ultipay_Client::$last['补登记'] ) );
+	check( '待核对时记下原因', isset( Client::$last['补登记'] ) );
 	$result = run( json( array_merge( $ok, array( 'need_registration' => true ) ) ) );
 	check( '给了地址就用它', 'created' === $result['state'] && 'https://ckt.example.invalid/pay/abc' === $result['url'] );
 	check( '标记需要补登记', true === $result['need_registration'] );
@@ -119,7 +119,7 @@ namespace {
 	// 实测：入参校验失败是 422 + detail 列表，这种才敢判定没建单。
 	$invalid = array( 'detail' => array( array( 'type' => 'greater_than', 'loc' => array( 'body', 'amount' ), 'msg' => 'Input should be greater than 0' ) ) );
 	check( '422 入参校验 → 创建失败', 'failed' === run( json( $invalid, 422 ) )['state'] );
-	check( '422 的 detail 进诊断', str_contains( (string) Ultipay_Client::$last['detail'], 'greater_than' ) );
+	check( '422 的 detail 进诊断', str_contains( (string) Client::$last['detail'], 'greater_than' ) );
 	check( '422 但带了 order_id → 待核对', 'unknown' === run( json( array_merge( $invalid, array( 'order_id' => 7 ) ), 422 ) )['state'] );
 	check( '422 但 detail 不是列表 → 待核对', 'unknown' === run( json( array( 'detail' => 'x' ), 422 ) )['state'] );
 	check( '返回不是 JSON → 待核对', 'unknown' === run( array( 'code' => 200, 'body' => '<html>502</html>' ) )['state'] );
@@ -127,28 +127,28 @@ namespace {
 	// ---- 发出去之前就拦住的情况 ----
 	$GLOBALS['policy_blocked'] = true;
 	$GLOBALS['transport_calls'] = 0;
-	check( '本地策略拦住 → 创建失败且没发请求', 'failed' === Ultipay_Client::create( order(), $config )['state'] && 0 === $GLOBALS['transport_calls'] );
+	check( '本地策略拦住 → 创建失败且没发请求', 'failed' === Client::create( order(), $config )['state'] && 0 === $GLOBALS['transport_calls'] );
 	$GLOBALS['policy_blocked'] = false;
 	$GLOBALS['transport_calls'] = 0;
-	check( '网关地址不合法 → 创建失败且没发请求', 'failed' === Ultipay_Client::create( order(), array( 'gateway' => 'http://x.invalid', 'mchid' => 'M' ) )['state'] && 0 === $GLOBALS['transport_calls'] );
+	check( '网关地址不合法 → 创建失败且没发请求', 'failed' === Client::create( order(), array( 'gateway' => 'http://x.invalid', 'mchid' => 'M' ) )['state'] && 0 === $GLOBALS['transport_calls'] );
 	foreach ( array( 'customer_id' => '', 'email' => '', 'amount' => '', 'currency' => '', 'billing_country' => '', 'billing_firstname' => '', 'billing_lastname' => '' ) as $key => $value ) {
 		$GLOBALS['transport_calls'] = 0;
 		$GLOBALS['transport_response'] = json( $ok );
-		$result = Ultipay_Client::create( array_merge( order(), array( $key => $value ) ), $config );
+		$result = Client::create( array_merge( order(), array( $key => $value ) ), $config );
 		if ( 'billing_firstname' === $key || 'billing_lastname' === $key ) { continue; }   // 单独一个为空时姓名仍非空
 		check( '缺 ' . $key . ' 就不发请求', 'failed' === $result['state'] && 0 === $GLOBALS['transport_calls'] );
 	}
 	$GLOBALS['transport_calls'] = 0;
-	check( '姓名全空就不发请求', 'failed' === Ultipay_Client::create( array_merge( order(), array( 'billing_firstname' => ' ', 'billing_lastname' => '' ) ), $config )['state'] && 0 === $GLOBALS['transport_calls'] );
+	check( '姓名全空就不发请求', 'failed' === Client::create( array_merge( order(), array( 'billing_firstname' => ' ', 'billing_lastname' => '' ) ), $config )['state'] && 0 === $GLOBALS['transport_calls'] );
 
 	// ---- 顾客编号 ----
-	$one = Ultipay_Client::customer_id( 'site-uuid-aaa', 'Buyer@Example.Invalid' );
-	check( '顾客编号稳定', $one === Ultipay_Client::customer_id( 'site-uuid-aaa', 'buyer@example.invalid ' ) );
-	check( '不同买家不同编号', $one !== Ultipay_Client::customer_id( 'site-uuid-aaa', 'other@example.invalid' ) );
-	check( '不同店铺不同编号', $one !== Ultipay_Client::customer_id( 'site-uuid-bbb', 'buyer@example.invalid' ) );
+	$one = Client::customer_id( 'site-uuid-aaa', 'Buyer@Example.Invalid' );
+	check( '顾客编号稳定', $one === Client::customer_id( 'site-uuid-aaa', 'buyer@example.invalid ' ) );
+	check( '不同买家不同编号', $one !== Client::customer_id( 'site-uuid-aaa', 'other@example.invalid' ) );
+	check( '不同店铺不同编号', $one !== Client::customer_id( 'site-uuid-bbb', 'buyer@example.invalid' ) );
 	check( '编号不含邮箱', ! str_contains( $one, 'buyer' ) && ! str_contains( $one, '@' ) );
 	check( '编号格式', 1 === preg_match( '/\A VC-[a-f0-9]{24}\z/x', $one ) );
-	check( '缺参数就空', '' === Ultipay_Client::customer_id( '', 'a@b.invalid' ) && '' === Ultipay_Client::customer_id( 'u', '' ) );
+	check( '缺参数就空', '' === Client::customer_id( '', 'a@b.invalid' ) && '' === Client::customer_id( 'u', '' ) );
 
-	echo 'ultipay-client-response-pure: ' . $checks . " 项通过\n";
+	echo 'client-response-pure: ' . $checks . " 项通过\n";
 }

@@ -17,11 +17,11 @@
  * - 金额币种以我们自己订单冻结的为准；回调带了就比对，不一致就拒收并开提醒。
  * - 先落库再返 2xx（回调超时约 10 秒），回写店铺由原来的 outbox 和定时任务做。
  */
-namespace VialCove\Panapay;
+namespace VialCove\Ultipay;
 
 defined( 'ABSPATH' ) || exit;
 
-final class Ultipay_Notify {
+final class Notify {
 
 	public const ROUTE = '/hub/ultipay-notify';
 
@@ -34,7 +34,7 @@ final class Ultipay_Notify {
 	);
 
 	public static function url( string $token ): string {
-		return add_query_arg( array( 'rest_route' => '/' . Hub_Protocol::NS . self::ROUTE, 't' => $token ), home_url( '/' ) );
+		return add_query_arg( array( 'rest_route' => '/' . Protocol::NS . self::ROUTE, 't' => $token ), home_url( '/' ) );
 	}
 
 	public static function handle( \WP_REST_Request $request ): \WP_REST_Response {
@@ -51,13 +51,13 @@ final class Ultipay_Notify {
 			if ( $row['test_mode'] && 'production' === wp_get_environment_type() ) { throw new Protocol_Error( 'invalid_notification', 400 ); }
 
 			// 这次付款冻结的平台公钥。有就必须验过，没有就只能是还没开验签的那一批。
-			$key = Ultipay_Signature::public_key( Crypto::decrypt( $row['secret_box'], 'hub-provider' ) );
+			$key = Signature::public_key( Crypto::decrypt( $row['secret_box'], 'hub-provider' ) );
 			if ( '' !== $key ) {
 				if ( null === $envelope['raw'] || '' === $envelope['sign'] ) {
 					Hub_Details::record( (string) $row['ref'], 'notify', '回调缺少签名', array( 'event' => $fields['event'] ) );
 					throw new Protocol_Error( 'invalid_notification', 400 );
 				}
-				if ( ! Ultipay_Signature::verify( $envelope['raw'], Ultipay_Signature::signature( $envelope['sign'] ), $key ) ) {
+				if ( ! Signature::verify( $envelope['raw'], Signature::signature( $envelope['sign'] ), $key ) ) {
 					Hub_Details::record( (string) $row['ref'], 'notify', '回调验签失败', array( 'event' => $fields['event'] ) );
 					self::alert( 'verify:' . $row['ref'], sprintf( '付款 %1$s 的回调验签没通过，已拒收并保留记录。处理：核对总后台里保存的平台公钥和收单方门户里的是否一致；不要为了收单把验签关掉。', (string) $row['ref'] ) );
 					throw new Protocol_Error( 'invalid_notification', 400 );
@@ -120,7 +120,7 @@ final class Ultipay_Notify {
 	}
 
 	private static function requires_signature( array $account ): bool {
-		return '' !== Ultipay_Signature::public_key( (string) ( $account['platform_key'] ?? '' ) );
+		return '' !== Signature::public_key( (string) ( $account['platform_key'] ?? '' ) );
 	}
 
 	/**
@@ -135,7 +135,7 @@ final class Ultipay_Notify {
 		$wrapped = array_key_exists( 'data', $parsed ) && array_key_exists( 'sign', $parsed ) && count( $parsed ) <= 3;
 		if ( ! $wrapped ) { return array( 'data' => $parsed, 'raw' => null, 'sign' => '' ); }
 		if ( ! is_array( $parsed['data'] ) || array_is_list( $parsed['data'] ) || ! is_string( $parsed['sign'] ) ) { throw new Protocol_Error( 'invalid_notification', 400 ); }
-		$raw = Ultipay_Signature::raw_member( $body, 'data' );
+		$raw = Signature::raw_member( $body, 'data' );
 		if ( null === $raw || '' === $raw ) { throw new Protocol_Error( 'invalid_notification', 400 ); }
 		return array( 'data' => $parsed['data'], 'raw' => $raw, 'sign' => $parsed['sign'] );
 	}

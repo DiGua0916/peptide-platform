@@ -186,23 +186,3 @@
 		});
 	});
 }());
-
-/* 新增付款方式时按协议切换字段（2026-11-29 接入 Ultipay）。
-   隐藏的一组同时 disabled：不提交，也不会被 required 卡住表单。 */
-(function () {
-	if (typeof document === 'undefined') return;
-	function apply(select) {
-		var form = select.closest ? select.closest('form') : null;
-		if (!form) return;
-		form.querySelectorAll('[data-pc-pay-when]').forEach(function (group) {
-			var on = group.getAttribute('data-pc-pay-when') === select.value;
-			group.hidden = !on;
-			group.querySelectorAll('input, select, textarea').forEach(function (field) { field.disabled = !on; });
-		});
-	}
-	function bind() {
-		var select = document.querySelector('[data-pc-pay-protocol]');
-		if (select) { apply(select); select.addEventListener('change', function () { apply(select); }); }
-	}
-	if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', bind); } else { bind(); }
-}());
