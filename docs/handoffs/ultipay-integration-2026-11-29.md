@@ -212,3 +212,42 @@
 3. 15% + $0.30 这个参考费率跟上游对过没有。
 4. 顾客付完不跳回店铺这件事接受不接受；要不要问收单方有没有返回地址参数。
 5. T+1 对账要不要接（`GET api-ckt.ultipay365.com/api/open/statements?date=`，用 API_KEY，按 `items[].id` 幂等入库）。本轮没做。
+
+## 内嵌收银台（2026-11-29 查证）
+
+店主问收单方有没有内嵌支付。查了三处，结论是**有，但要他们给 SDK**。
+
+### 查到了什么
+
+1. **说明书里一个字都没提内嵌。** 全文只有跳转模型：「JSON 方式适合由服务端创建请款，再由商户网站引导买家进入支付页面」「取得 redirect_url 后引导买家打开」。但末尾参考资料引用了一份《Ultipay 独立站接入指南》——我们手上没有，内嵌很可能写在那里面。
+
+2. **收银台页面技术上完全可以被 iframe 嵌入。** `app.reevol.com` 和 `link.reevol.com` 都是 S3 静态站，响应头里没有 `X-Frame-Options`，也没有 `Content-Security-Policy: frame-ancestors`。实测：把 11932 那条还没付的 $0.06 请款链接放进 `https://example.com` 页面上的 iframe，页面正常渲染出来（订单摘要、币种、账单信息都在）。
+
+3. **他们前端代码里本来就有完整的内嵌支持。** `index-0.0.600.js` 里：
+   - 上下文里有 `isEmbedded: !!(sdk?.type)`、`sdkType: sdk?.type`、`isPopup: sdk?.type === "modal" && !sdk?.fullscreen`
+   - 内嵌时页面加 `p3-checkout-page--embedded`，头部出现关闭按钮；`window.parent !== window` 时还有一个 `p3-page__close`
+   - 向 `window.parent` 发 `postMessage(JSON.stringify({type:"confirm", payload}), "*")` 和 `{type:"close", payload}`
+   - SDK 参数白名单：`type`、`fullscreen`、`debug`、`skipSuccessUponConfirmation`、`checkout`、`payer` 都是 allowed，**`skipAuth` 是 blocked**
+   - 请款链接的 token 里本来就写着 `"modalVariant":"modal-v3"`
+
+4. **但 SDK 拿不到。** npm 上搜不到 reevol / ultipay 的包；在 URL 上直接加 `&type=modal&debug=true` 实测**不生效**（页面没有 `--embedded` 类，没有关闭按钮）。所以内嵌模式不是靠查询参数开的，得用他们自己的 SDK。
+
+### 内嵌能换来什么
+
+- 顾客不跳站，留在我们的结账页弹层里付款。对 Facebook 流量这条最值钱——现在跳走就掉转化，而且没有 return_url 跳不回来。
+- 付款成功前端立刻知道（`confirm` 消息），可以马上跳谢谢页、打 Purchase 像素和 CAPI，不用等回调。
+- 顾客关掉弹层 = 放弃付款，我们当场能挽回（换支付方式 / 留在购物车）；现在跳走了就彻底失联。
+- `payer` 参数有可能预填付款人信息，省掉顾客重填姓名和邮编。
+
+**不变的**：钱和订单状态仍然以服务端回调为准，`postMessage` 只能用来改页面，绝不能拿来标已付款。`skipAuth` 被 blocked，说明「登录/访客」那一屏不是 SDK 能关的，得他们后台改（token 里 `signupRequired: true`）。
+
+### 要问对接人的
+
+1. 给内嵌 SDK：JS 地址或 npm 包名 + 版本，加初始化参数文档。
+2. `type` 有哪些取值？除了弹层，支不支持 inline 直接嵌在页面里。
+3. SDK 是怎么告诉收银台它在内嵌模式的？URL 上加 `type=modal` 不生效。
+4. `payer` 能不能预填付款人姓名 / 地址 / 邮编。
+5. `signupRequired` 能不能关掉。
+6. 内嵌模式下 `confirm` 消息的 payload 有哪些字段，能不能拿到 Checkout ID 用来对单。
+7. 把《Ultipay 独立站接入指南》给我们一份。
+8. 顺带：Apple Pay / Google Pay 能不能开。
