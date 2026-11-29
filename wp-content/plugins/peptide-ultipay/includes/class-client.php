@@ -86,9 +86,10 @@ final class Client {
 		$merchant = (string) ( $config['mchid'] ?? '' );
 		$reference = (string) ( $p['order_id'] ?? '' );
 		$customer = (string) ( $p['customer_id'] ?? '' );
-		if ( '' === $merchant || '' === $reference || '' === $customer ) { return null; }
-		$name = trim( (string) ( $p['billing_firstname'] ?? '' ) . ' ' . (string) ( $p['billing_lastname'] ?? '' ) );
-		if ( '' === $name || '' === (string) ( $p['email'] ?? '' ) ) { return null; }
+		// 字段名就是 Hub::payload() 产出的那一套（不带 billing_ 前缀）。
+		// 2026-11-29 踩过：从另一套协议移植过来时还读着 billing_*，结果 country 永远是空，
+		// 每一笔都在发请求之前就返回 failed。缺字段一律记进诊断，不要再出现空诊断。
+		$name = trim( (string) ( $p['firstname'] ?? '' ) . ' ' . (string) ( $p['lastname'] ?? '' ) );
 		$body = array(
 			'merchant_id'       => $merchant,
 			'merchant_order_id' => $reference,
@@ -96,18 +97,23 @@ final class Client {
 			'amount'            => (string) ( $p['amount'] ?? '' ),
 			'currency'          => (string) ( $p['currency'] ?? '' ),
 			'legal_name'        => self::cut( $name, 190 ),
-			'email'             => (string) $p['email'],
-			'address_line1'     => self::cut( (string) ( $p['billing_address_1'] ?? '' ), 190 ),
-			'city'              => self::cut( (string) ( $p['billing_city'] ?? '' ), 120 ),
-			'state'             => self::cut( (string) ( $p['billing_state'] ?? '' ), 120 ),
-			'country'           => (string) ( $p['billing_country'] ?? '' ),
-			'zip_code'          => self::cut( (string) ( $p['billing_postcode'] ?? '' ), 32 ),
+			'email'             => (string) ( $p['email'] ?? '' ),
+			'address_line1'     => self::cut( (string) ( $p['address_1'] ?? '' ), 190 ),
+			'city'              => self::cut( (string) ( $p['city'] ?? '' ), 120 ),
+			'state'             => self::cut( (string) ( $p['state'] ?? '' ), 120 ),
+			'country'           => (string) ( $p['country'] ?? '' ),
+			'zip_code'          => self::cut( (string) ( $p['postcode'] ?? '' ), 32 ),
 		);
-		$line2 = self::cut( (string) ( $p['billing_address_2'] ?? '' ), 190 );
-		if ( '' !== $line2 ) { $body['address_line2'] = $line2; }
-		foreach ( array( 'amount', 'currency', 'country' ) as $key ) {
-			if ( '' === $body[ $key ] ) { return null; }
+		$missing = array();
+		foreach ( array( 'merchant_id', 'merchant_order_id', 'customer_id', 'amount', 'currency', 'legal_name', 'email', 'country' ) as $key ) {
+			if ( '' === $body[ $key ] ) { $missing[] = $key; }
 		}
+		if ( $missing ) {
+			self::$last['缺字段'] = implode( '、', $missing );
+			return null;
+		}
+		$line2 = self::cut( (string) ( $p['address_2'] ?? '' ), 190 );
+		if ( '' !== $line2 ) { $body['address_line2'] = $line2; }
 		return $body;
 	}
 

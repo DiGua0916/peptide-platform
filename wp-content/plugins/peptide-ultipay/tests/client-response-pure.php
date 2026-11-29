@@ -43,10 +43,11 @@ namespace {
 
 	$config = array( 'gateway' => 'https://ckt.example.invalid', 'mchid' => 'MCH-TEST0000001' );
 	function order(): array {
-		return array( 'order_id' => 'hang-021234501', 'customer_id' => 'VC-abcdef0123456789abcdef01', 'amount' => '99.90', 'currency' => 'USD',
-			'email' => 'buyer@example.invalid', 'billing_firstname' => 'Example', 'billing_lastname' => 'Buyer',
-			'billing_address_1' => '123 Main St', 'billing_address_2' => 'Apt 4', 'billing_city' => 'Springfield',
-			'billing_state' => 'IL', 'billing_country' => 'US', 'billing_postcode' => '62701' );
+		// 字段名必须和 Hub::payload() 产出的完全一致（不带 billing_ 前缀）。
+		return array( 'order_id' => 'u-2-12345-1', 'customer_id' => 'VC-abcdef0123456789abcdef01', 'amount' => '99.90', 'currency' => 'USD',
+			'email' => 'buyer@example.invalid', 'firstname' => 'Example', 'lastname' => 'Buyer',
+			'address_1' => '123 Main St', 'address_2' => 'Apt 4', 'city' => 'Springfield',
+			'state' => 'IL', 'country' => 'US', 'postcode' => '62701' );
 	}
 	function run( $response, array $overrides = array() ) {
 		global $config;
@@ -68,7 +69,7 @@ namespace {
 	check( '不跟跳转', 0 === $GLOBALS['transport_args']['redirection'] );
 	check( '只发一次，不自动重试', 1 === $GLOBALS['transport_calls'] );
 	check( '商户号', 'MCH-TEST0000001' === $sent['merchant_id'] );
-	check( '商户订单号就是支付引用', 'hang-021234501' === $sent['merchant_order_id'] );
+	check( '商户订单号就是支付引用', 'u-2-12345-1' === $sent['merchant_order_id'] );
 	check( '顾客编号', 'VC-abcdef0123456789abcdef01' === $sent['customer_id'] );
 	check( '金额币种原样', '99.90' === $sent['amount'] && 'USD' === $sent['currency'] );
 	check( '姓名合并', 'Example Buyer' === $sent['legal_name'] );
@@ -76,7 +77,7 @@ namespace {
 	check( '邮编用 zip_code', '62701' === $sent['zip_code'] );
 	check( '不发返回地址（协议没有这个字段）', ! array_key_exists( 'return_url', $sent ) && ! array_key_exists( 'notify_url', $sent ) );
 	check( '不发签名（建单不验签）', ! array_key_exists( 'sign', $sent ) );
-	run( json( $ok ), array( 'billing_address_2' => '  ' ) );
+	run( json( $ok ), array( 'address_2' => '  ' ) );
 	check( '地址二留空就不发', ! array_key_exists( 'address_line2', json_decode( $GLOBALS['transport_args']['body'], true ) ) );
 
 	// ---- 正常返回 ----
@@ -131,15 +132,23 @@ namespace {
 	$GLOBALS['policy_blocked'] = false;
 	$GLOBALS['transport_calls'] = 0;
 	check( '网关地址不合法 → 创建失败且没发请求', 'failed' === Client::create( order(), array( 'gateway' => 'http://x.invalid', 'mchid' => 'M' ) )['state'] && 0 === $GLOBALS['transport_calls'] );
-	foreach ( array( 'customer_id' => '', 'email' => '', 'amount' => '', 'currency' => '', 'billing_country' => '', 'billing_firstname' => '', 'billing_lastname' => '' ) as $key => $value ) {
+	foreach ( array( 'customer_id', 'email', 'amount', 'currency', 'country' ) as $key ) {
 		$GLOBALS['transport_calls'] = 0;
 		$GLOBALS['transport_response'] = json( $ok );
-		$result = Client::create( array_merge( order(), array( $key => $value ) ), $config );
-		if ( 'billing_firstname' === $key || 'billing_lastname' === $key ) { continue; }   // 单独一个为空时姓名仍非空
+		$result = Client::create( array_merge( order(), array( $key => '' ) ), $config );
 		check( '缺 ' . $key . ' 就不发请求', 'failed' === $result['state'] && 0 === $GLOBALS['transport_calls'] );
+		check( '缺 ' . $key . ' 诊断里写明缺哪个字段', isset( Client::$last['缺字段'] ) && '' !== (string) Client::$last['缺字段'] );
 	}
 	$GLOBALS['transport_calls'] = 0;
-	check( '姓名全空就不发请求', 'failed' === Client::create( array_merge( order(), array( 'billing_firstname' => ' ', 'billing_lastname' => '' ) ), $config )['state'] && 0 === $GLOBALS['transport_calls'] );
+	check( '姓名全空就不发请求', 'failed' === Client::create( array_merge( order(), array( 'firstname' => ' ', 'lastname' => '' ) ), $config )['state'] && 0 === $GLOBALS['transport_calls'] );
+	check( '姓名全空时诊断写明 legal_name', false !== strpos( (string) ( Client::$last['缺字段'] ?? '' ), 'legal_name' ) );
+	// 回归：Hub::payload() 的字段名和这里读的必须是同一套。换了名字这条就会红。
+	$GLOBALS['transport_calls'] = 0;
+	$GLOBALS['transport_response'] = json( $ok );
+	Client::create( order(), $config );
+	$sent_all = json_decode( $GLOBALS['transport_args']['body'], true );
+	check( '地址五项都真的发出去了', '123 Main St' === $sent_all['address_line1'] && 'Springfield' === $sent_all['city']
+		&& 'IL' === $sent_all['state'] && 'US' === $sent_all['country'] && '62701' === $sent_all['zip_code'] );
 
 	// ---- 顾客编号 ----
 	$one = Client::customer_id( 'site-uuid-aaa', 'Buyer@Example.Invalid' );

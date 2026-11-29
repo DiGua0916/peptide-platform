@@ -1,4 +1,4 @@
-# VialCove Ultipay 收款 0.1.1
+# VialCove Ultipay 收款 0.1.2
 
 Ultipay 托管收银台。和 `peptide-panapay` **完全分开**：自己的命名空间（`VialCove\Ultipay`）、自己的选项、自己的三张数据表、自己的 REST 命名空间（`vc-ultipay/v1`）、自己的总后台页面、自己的 WooCommerce 付款方式（`vc_ultipay`）。两个插件不互相调用，也不共用任何常量或选项；停掉一个不影响另一个。
 
@@ -100,7 +100,7 @@ Ultipay 托管收银台。和 `peptide-panapay` **完全分开**：自己的命�
 **单元测试**（`php tests/<文件>`）
 
 - `tests/signature-pure.php` 32 项通过：OpenSSH 单行和 PEM 公钥解析、截断与多余尾巴的 blob 一律拒掉、base64 / base64url / 十六进制签名解码、改一个字节就验不过、换一把公钥验不过、data 原始子串在 sign 在前、带空格、嵌套同名键、字符串里出现 `"data":` 等情况下都能正确切出，并验证「重新编码后验不过」。
-- `tests/client-response-pure.php` 53 项通过：端点、请求头、不跟跳转、只发一次；请求体字段按文档且**不含** return_url / notify_url / sign；缺字段的七种返回一律 unknown 且不泄露地址；400 重复订单按 unknown、422 才算 failed；本地策略和非法网关在发请求前就拦住；顾客编号稳定、跨店不同、不含邮箱。
+- `tests/client-response-pure.php` 60 项通过：端点、请求头、不跟跳转、只发一次；请求体字段按文档且**不含** return_url / notify_url / sign；缺字段的七种返回一律 unknown 且不泄露地址；400 重复订单按 unknown、422 才算 failed；本地策略和非法网关在发请求前就拦住；顾客编号稳定、跨店不同、不含邮箱；**请求体字段名必须和 `Hub::payload()` 产出的那一套一致**（0.1.2 修的就是这个：移植过来时还读着另一套协议的 `billing_*` 前缀，结果 country 永远是空，每一笔都在发请求之前就 failed），缺字段时诊断里要写明缺哪一个。
 - 30 个 PHP 文件 `php -l` 通过，`assets/checkout.js` `node --check` 通过。
 
 **沙盒发布** 2026.11.29-ultipay-sb3：3 份副本清单哈希一致，critical-path 通过 54、失败 0、跳过 3。总后台和店铺两端启用后自动建出三张表，唯一索引齐全。
