@@ -83,7 +83,10 @@ final class Client {
 
 	/** 按文档字段拼请求体；缺必填项就不发（返回 null）。 */
 	private static function body( array $p, array $config ): ?array {
-		$merchant = (string) ( $config['mchid'] ?? '' );
+		// 键名就是 Settings::load() 给的那一套。2026-11-29 踩过两次同一类错：
+		// 从另一套协议移植过来的代码还读着它的键（mchid / billing_*），而本插件给的是
+		// merchant_id 和不带前缀的地址字段，于是必填项永远是空。
+		$merchant = (string) ( $config['merchant_id'] ?? '' );
 		$reference = (string) ( $p['order_id'] ?? '' );
 		$customer = (string) ( $p['customer_id'] ?? '' );
 		// 字段名就是 Hub::payload() 产出的那一套（不带 billing_ 前缀）。

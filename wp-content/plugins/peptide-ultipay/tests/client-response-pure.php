@@ -41,7 +41,8 @@ namespace {
 		if ( ! $condition ) { throw new \RuntimeException( 'Failed: ' . $name ); }
 	}
 
-	$config = array( 'gateway' => 'https://ckt.example.invalid', 'mchid' => 'MCH-TEST0000001' );
+	// 键名必须和 Settings::load() 给的一致（merchant_id，不是另一套协议的 mchid）。
+	$config = array( 'gateway' => 'https://ckt.example.invalid', 'merchant_id' => 'MCH-TEST0000001' );
 	function order(): array {
 		// 字段名必须和 Hub::payload() 产出的完全一致（不带 billing_ 前缀）。
 		return array( 'order_id' => 'u-2-12345-1', 'customer_id' => 'VC-abcdef0123456789abcdef01', 'amount' => '99.90', 'currency' => 'USD',
@@ -68,7 +69,13 @@ namespace {
 	check( 'JSON 请求头', 'application/json' === $GLOBALS['transport_args']['headers']['Content-Type'] );
 	check( '不跟跳转', 0 === $GLOBALS['transport_args']['redirection'] );
 	check( '只发一次，不自动重试', 1 === $GLOBALS['transport_calls'] );
-	check( '商户号', 'MCH-TEST0000001' === $sent['merchant_id'] );
+	check( '商户号从 merchant_id 读', 'MCH-TEST0000001' === $sent['merchant_id'] );
+	// 回归：只认 merchant_id。哪天又去读 mchid，这条就会红。
+	$GLOBALS['transport_calls'] = 0;
+	$GLOBALS['transport_response'] = json( $ok );
+	$stale = Client::create( order(), array( 'gateway' => 'https://ckt.example.invalid', 'mchid' => 'MCH-TEST0000001' ) );
+	check( '只给旧键 mchid → 不发请求且诊断写明缺 merchant_id', 'failed' === $stale['state'] && 0 === $GLOBALS['transport_calls']
+		&& false !== strpos( (string) ( Client::$last['缺字段'] ?? '' ), 'merchant_id' ) );
 	check( '商户订单号就是支付引用', 'u-2-12345-1' === $sent['merchant_order_id'] );
 	check( '顾客编号', 'VC-abcdef0123456789abcdef01' === $sent['customer_id'] );
 	check( '金额币种原样', '99.90' === $sent['amount'] && 'USD' === $sent['currency'] );
@@ -131,7 +138,7 @@ namespace {
 	check( '本地策略拦住 → 创建失败且没发请求', 'failed' === Client::create( order(), $config )['state'] && 0 === $GLOBALS['transport_calls'] );
 	$GLOBALS['policy_blocked'] = false;
 	$GLOBALS['transport_calls'] = 0;
-	check( '网关地址不合法 → 创建失败且没发请求', 'failed' === Client::create( order(), array( 'gateway' => 'http://x.invalid', 'mchid' => 'M' ) )['state'] && 0 === $GLOBALS['transport_calls'] );
+	check( '网关地址不合法 → 创建失败且没发请求', 'failed' === Client::create( order(), array( 'gateway' => 'http://x.invalid', 'merchant_id' => 'M' ) )['state'] && 0 === $GLOBALS['transport_calls'] );
 	foreach ( array( 'customer_id', 'email', 'amount', 'currency', 'country' ) as $key ) {
 		$GLOBALS['transport_calls'] = 0;
 		$GLOBALS['transport_response'] = json( $ok );
