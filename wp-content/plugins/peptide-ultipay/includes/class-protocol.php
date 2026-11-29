@@ -14,7 +14,19 @@ namespace VialCove\Ultipay;
 defined( 'ABSPATH' ) || exit;
 
 final class Protocol {
-	public const NS     = 'vc-ultipay/v1';
+	/**
+	 * REST 命名空间必须以 `peptide-` 开头。
+	 *
+	 * 2026-11-29 踩过：原来叫 vc-ultipay/v1，结果回写店铺一直 store_unavailable。
+	 * 店铺那边 wp-regional-layout-optimizer 的边缘路由有一份 REST 白名单
+	 * （`#^/(?:pc-panapay|stealth-capi|peptide-[a-z0-9_-]+|peptide/v1/hq)(?:/|$)#i`），
+	 * 名单外的 REST 一律 404 空响应（防公开接口泄漏，连 wp/v2 都挡）。vc-ultipay 不在
+	 * 名单里，请求根本到不了 WordPress。改成 peptide-ultipay 就被 `peptide-*` 覆盖，
+	 * 六个店一起生效，不用去动边缘路由或任何合规组件的名单。
+	 *
+	 * 改这里会同时改掉总后台的回调地址，收单方后台里那条必须跟着更新。
+	 */
+	public const NS     = 'peptide-ultipay/v1';
 	public const CREATE = '/' . self::NS . '/hub/session';
 	public const STATUS = '/' . self::NS . '/hub/session/status';
 	public const POLICY = '/' . self::NS . '/hub/policy';
