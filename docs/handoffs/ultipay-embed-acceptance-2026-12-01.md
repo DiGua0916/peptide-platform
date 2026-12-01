@@ -62,7 +62,7 @@
 ## 这一页改不了的（必须找收单方）
 
 - 二次登录那一屏（`signupRequired` 写死）
-- 付款人姓名和邮箱要重填——我们建单时传的 `firstname` / `lastname` / `email` 被他们当成了「Company Name」
+- 付款人姓名和邮箱要重填。那一屏的默认值只从他们 SDK 的 `sdkOptions.payer` 读，而独立收银台页压根不传这个对象，所以**在他们改之前这一屏必然是空的**，我们这边加任何参数都没用。两条路让他们选：给我们 embed SDK，或者把付款人信息写进他们生成的 token
 - 手机上 Order Summary 排在付款方式**上面**，顾客要滑一整屏。这是他们页面的响应式顺序
 - Apple Pay / Google Pay（底层是 Stripe，技术上做得到，但要他们在 40Seas 那边开）
 - 币种选择器和那套 B2B 发票文案（Payment Terms / Due Date / Invoice Amount）

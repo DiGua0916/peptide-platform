@@ -320,6 +320,7 @@ document.getElementById("root") && createRoot(root).render(<StrictMode><vmt/></S
 
 - `signupRequired: true` 那一屏（Sign in / continue as a guest）关不掉——`skipAuth` 在他们的参数表里是 `blocked`，token 里也写死了。
 - 预填付款人姓名 / 邮箱。我们建单时传了 `firstname` / `lastname` / `email`，他们把它塞进了「Company Name」，付款人那一屏还是空的，顾客要重填一遍。
+  **2026-12-01 在 bundle 里查到了确切原因**：那一屏的默认值来自 `payerPrefill = ynt(sdkOptions.payer)`，只接受 `{ email, firstName, lastName }` 三个字段，而且**只能从 SDK 的 `sdkOptions` 传**。独立页的入口 `vmt()` 只读地址栏的 `t`，把 `{ token, datadogConfig }` 交给 `hmt`，**根本不传 sdkOptions**，所以这一屏在独立页上永远是空的——地址栏加 `&payer=…` 没用（`s6` 那张参数表里 `payer: "allowed"` 是 SDK 选项名，不是 URL 参数，那行 `Object.keys(s6).filter(...)` 的结果在代码里直接丢掉了）。独立页真正会读的地址栏参数只有 `t`、`debug`、`_ft_*`（功能开关）和 Zyla 回跳那几个。所以这条不是配置问题，**只有两条路：他们给 SDK，或者他们把付款人信息写进 token**。
 - `confirm` / `close` 的 postMessage 收不到（没 SDK），所以「顾客关掉弹层 = 放弃」这个即时信号拿不到，只能靠轮询和 iframe 加载与否推断。
 - Apple Pay / Google Pay：底层是 Stripe，技术上做得到，但要他们在 40Seas 那边开，并且 Apple Pay 的域名验证是在 `app.reevol.com` 上做，不在我们这边。
 - 币种选择器和那套 B2B 文案是他们页面上的，改不了。
@@ -336,5 +337,5 @@ document.getElementById("root") && createRoot(root).render(<StrictMode><vmt/></S
 
 ### 要问对接人的（在上一节八条之外补两条）
 
-9. 顾客在收银台上要重填姓名和邮箱——我们建单时传的 `firstname` / `lastname` / `email` 被当成了 Company Name。付款人信息能不能按我们传的预填？
+9. 顾客在收银台上要重填姓名和邮箱。你们前端的付款人那一屏读的是 `sdkOptions.payer`（`{ email, firstName, lastName }`），而 `app.reevol.com/v1/checkout-v3` 这个独立页不传 `sdkOptions`，所以永远是空的。**要么把 embed SDK 给我们**（我们自己传 `payer`），**要么把付款人信息写进你们生成的 token 里**。哪条都行，选一条。
 10. 移动端能不能把 Order Summary 放到付款表单**下面**？现在顾客要滑一整屏才看到付款方式。
