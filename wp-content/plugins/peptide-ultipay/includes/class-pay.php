@@ -1,0 +1,294 @@
+<?php
+/**
+ * 本站域名下的付款页：把收单方的收银台嵌进我们自己的页面。
+ *
+ * 为什么要有这一页（2026-12-01 实测后加的）：
+ *
+ * 1. 顾客不跳站。收银台在 link.reevol.com / app.reevol.com 上，两个都没有
+ *    X-Frame-Options，也没有 CSP frame-ancestors，实测可以被我们的页面 iframe 进去，
+ *    访客流程、付款人表单、底层 Stripe 卡表单（再嵌一层）全部正常。
+ * 2. 知道顾客是不是真的去付款了。iframe 的 load 事件就是「他确实打开了收银台」，
+ *    页面会回报一次，订单上留备注。从来没回报过 = 他点完下单就关了页面。
+ * 3. 付完能回来。这套协议**没有 return_url**，顾客付完留在收单方页面上。这一页自己
+ *    轮询自己的订单状态，一变已付款就跳本站的 order-received 页，Purchase 像素和
+ *    CAPI 照常跑。不需要收单方提供任何返回地址。
+ *
+ * 不变的：钱和订单状态仍然只认总后台回写的服务器回调。这一页上的任何前端信号
+ * （iframe 加载了、轮询看到了）都只用来改页面，绝不用来标已付款。轮询读的也只是
+ * 订单当前状态，不是收单方的说法。
+ *
+ * 整页由总后台的 `embed` 开关控制：关掉就退回原来的直接跳转，60 秒内生效，不用发版。
+ */
+namespace VialCove\Ultipay;
+
+defined( 'ABSPATH' ) || exit;
+
+final class Pay {
+
+	/** 付款页地址上的查询参数。 */
+	public const QUERY = 'vc-ultipay-pay';
+
+	/** 轮询和回报用的两条公开路由。它们只认订单号 + 订单密钥，不认登录态。 */
+	public const STATE  = '/store/pay-state';
+	public const OPENED = '/store/pay-opened';
+
+	/** 顾客最多在这一页上待多久（秒）。超过就不再轮询，让他自己点重试。 */
+	private const WINDOW = 2400;
+
+	public static function register_hooks(): void {
+		add_action( 'template_redirect', array( self::class, 'maybe_render' ), 5 );
+		add_action( 'rest_api_init', array( self::class, 'routes' ) );
+	}
+
+	/** 这个订单的本站付款页地址。 */
+	public static function url( \WC_Order $order ): string {
+		return add_query_arg(
+			array( self::QUERY => (string) $order->get_id(), 'key' => $order->get_order_key() ),
+			home_url( '/' )
+		);
+	}
+
+	/**
+	 * 纯判定：给定订单事实和来访密钥，决定这一页怎么走。
+	 * 不碰 WordPress，好单测。
+	 *
+	 * @param array{exists:bool,ours:bool,key:string,paid:bool,needs_payment:bool,checkout:string} $facts
+	 * @return array{action:string,reason:string}
+	 */
+	public static function decide( array $facts, string $key ): array {
+		if ( empty( $facts['exists'] ) || empty( $facts['ours'] ) ) { return array( 'action' => 'deny', 'reason' => 'not_found' ); }
+		if ( '' === $key || ! hash_equals( (string) $facts['key'], $key ) ) { return array( 'action' => 'deny', 'reason' => 'bad_key' ); }
+		if ( ! empty( $facts['paid'] ) ) { return array( 'action' => 'received', 'reason' => 'paid' ); }
+		if ( empty( $facts['needs_payment'] ) ) { return array( 'action' => 'received', 'reason' => 'not_payable' ); }
+		if ( ! self::usable_checkout( (string) $facts['checkout'] ) ) { return array( 'action' => 'retry', 'reason' => 'no_session' ); }
+		return array( 'action' => 'render', 'reason' => 'ok' );
+	}
+
+	/** 收银台地址必须是我们自己存下来的那条 https 地址，不接受任何别处来的输入。 */
+	public static function usable_checkout( string $url ): bool {
+		return '' !== $url && strlen( $url ) <= 8192
+			&& ! preg_match( '/[\x00-\x20\x7f"\'<>\\\\]/', $url )
+			&& 'https' === wp_parse_url( $url, PHP_URL_SCHEME );
+	}
+
+	/** 前台请求进来时的分叉。不是我们的地址就什么都不做。 */
+	public static function maybe_render(): void {
+		$id = isset( $_GET[ self::QUERY ] ) ? absint( wp_unslash( $_GET[ self::QUERY ] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( $id < 1 ) { return; }
+		$key = isset( $_GET['key'] ) ? sanitize_text_field( wp_unslash( $_GET['key'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$order = wc_get_order( $id );
+		$facts = self::facts( $order );
+		$decision = self::decide( $facts, $key );
+		nocache_headers();
+		if ( 'deny' === $decision['action'] || ! $order instanceof \WC_Order ) {
+			wp_safe_redirect( wc_get_cart_url(), 302 );
+			exit;
+		}
+		if ( 'received' === $decision['action'] ) { wp_safe_redirect( $order->get_checkout_order_received_url(), 302 ); exit; }
+		if ( 'retry' === $decision['action'] ) { wp_safe_redirect( $order->get_checkout_payment_url(), 302 ); exit; }
+		self::render( $order, (string) $facts['checkout'] );
+		exit;
+	}
+
+	/** @param mixed $order */
+	private static function facts( $order ): array {
+		if ( ! $order instanceof \WC_Order ) {
+			return array( 'exists' => false, 'ours' => false, 'key' => '', 'paid' => false, 'needs_payment' => false, 'checkout' => '' );
+		}
+		return array(
+			'exists'        => true,
+			'ours'          => Gateway::ID === $order->get_payment_method(),
+			'key'           => (string) $order->get_order_key(),
+			'paid'          => (bool) $order->is_paid(),
+			'needs_payment' => (bool) $order->needs_payment(),
+			'checkout'      => (string) $order->get_meta( '_vc_ultipay_checkout' ),
+		);
+	}
+
+	/** 顾客看到的那一页。不走主题模板：这一页只有一件事要做。 */
+	private static function render( \WC_Order $order, string $checkout ): void {
+		$state_url = add_query_arg(
+			array( 'rest_route' => '/' . Protocol::NS . self::STATE, 'order' => (string) $order->get_id(), 'key' => $order->get_order_key() ),
+			home_url( '/' )
+		);
+		$opened_url = add_query_arg(
+			array( 'rest_route' => '/' . Protocol::NS . self::OPENED, 'order' => (string) $order->get_id(), 'key' => $order->get_order_key() ),
+			home_url( '/' )
+		);
+		$shop = get_bloginfo( 'name' );
+		$total = wp_strip_all_tags( wc_price( $order->get_total(), array( 'currency' => $order->get_currency() ) ) );
+		$back = $order->get_checkout_payment_url();
+		$help = wc_get_page_permalink( 'shop' );
+		$config = wp_json_encode( array(
+			'state'   => $state_url,
+			'opened'  => $opened_url,
+			'window'  => self::WINDOW,
+			'order'   => $order->get_id(),
+		) );
+		status_header( 200 );
+		header( 'Content-Type: text/html; charset=utf-8' );
+		header( 'X-Robots-Tag: noindex, nofollow', true );
+		?><!doctype html>
+<html <?php language_attributes(); ?>>
+<head>
+<meta charset="<?php bloginfo( 'charset' ); ?>">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title><?php echo esc_html( sprintf( 'Pay for order #%s', $order->get_order_number() ) ); ?></title>
+<style>
+:root{--ink:#16202c;--muted:#5b6b7e;--line:#e3e8ee;--bg:#f5f7fa;--accent:#1f3864}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+.wrap{max-width:860px;margin:0 auto;padding:0 0 32px}
+.bar{background:#fff;border-bottom:1px solid var(--line);padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand{font-weight:700;letter-spacing:.2px}
+.lock{color:var(--muted);font-size:13px;white-space:nowrap}
+.head{padding:16px 16px 10px}
+.head h1{margin:0 0 4px;font-size:19px;line-height:1.3}
+.head p{margin:0;color:var(--muted);font-size:14px}
+.amt{font-weight:700}
+.frame{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:0 16px}
+iframe{display:block;width:100%;height:1180px;border:0;background:#fff}
+.note{margin:14px 16px 0;color:var(--muted);font-size:13px;line-height:1.6}
+.note a{color:var(--accent)}
+.state{margin:14px 16px 0;padding:12px 14px;border-radius:10px;font-size:14px;display:none}
+.state.show{display:block}
+.state.ok{background:#e7f6ec;color:#15603a}
+.state.warn{background:#fdf3e2;color:#7a5311}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (max-width:600px){iframe{height:1320px}.head h1{font-size:17px}}
+</style>
+</head>
+<body>
+<div class="bar">
+	<span class="brand"><?php echo esc_html( $shop ); ?></span>
+	<span class="lock">&#128274; Secure payment</span>
+</div>
+<div class="wrap">
+	<div class="head">
+		<h1>Complete your payment</h1>
+		<p>Order #<?php echo esc_html( $order->get_order_number() ); ?> &middot; <span class="amt"><?php echo esc_html( $total ); ?></span> &middot; You are still on <?php echo esc_html( wp_parse_url( home_url( '/' ), PHP_URL_HOST ) ); ?></p>
+	</div>
+	<div id="state" class="state" role="status" aria-live="polite"></div>
+	<div class="frame">
+		<iframe id="vcpay" src="<?php echo esc_url( $checkout ); ?>" title="Secure payment form" allow="payment *" referrerpolicy="origin" loading="eager"></iframe>
+	</div>
+	<p class="note">
+		Payment is handled by our payment provider inside the box above. Your card details never reach this site.<br>
+		Trouble paying? <a href="<?php echo esc_url( $back ); ?>">Go back to your order</a> and try again, or <a href="<?php echo esc_url( $help ); ?>">return to the store</a>. Your order is saved — you can come back to this page from the email we sent you.
+	</p>
+</div>
+<script id="vcpay-config" type="application/json"><?php echo $config; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_json_encode 输出，内容是本站自己生成的地址 ?></script>
+<script>
+(function(){
+	'use strict';
+	var cfg;
+	try { cfg = JSON.parse(document.getElementById('vcpay-config').textContent); } catch (e) { return; }
+	var box = document.getElementById('state');
+	var frame = document.getElementById('vcpay');
+	var started = Date.now();
+	var reported = false;
+	var stopped = false;
+
+	function say(text, kind) {
+		box.textContent = text;
+		box.className = 'state show ' + (kind || 'warn');
+	}
+
+	// 顾客确实打开了收银台。只报一次，报不成也不影响付款。
+	frame.addEventListener('load', function () {
+		if (reported) { return; }
+		reported = true;
+		try { fetch(cfg.opened, { method: 'POST', keepalive: true, credentials: 'omit' }); } catch (e) {}
+	});
+
+	// 轮询的只是我们自己的订单状态。前端永远不决定收没收到钱。
+	function poll() {
+		if (stopped) { return; }
+		var age = (Date.now() - started) / 1000;
+		if (age > cfg.window) {
+			stopped = true;
+			say('This payment page has been open for a while. If you have already paid, your order will update on its own — you can close this page.', 'warn');
+			return;
+		}
+		fetch(cfg.state, { credentials: 'omit', cache: 'no-store' })
+			.then(function (r) { return r.ok ? r.json() : null; })
+			.then(function (d) {
+				if (!d) { return; }
+				if (d.paid && d.redirect) {
+					stopped = true;
+					say('Payment received. Taking you to your receipt…', 'ok');
+					window.location.replace(d.redirect);
+					return;
+				}
+				if (d.closed) {
+					stopped = true;
+					say('This order is no longer open for payment. Please start a new order.', 'warn');
+				}
+			})
+			.catch(function () {})
+			.then(function () { if (!stopped) { setTimeout(poll, age < 180 ? 4000 : 9000); } });
+	}
+	setTimeout(poll, 4000);
+})();
+</script>
+</body>
+</html>
+		<?php
+	}
+
+	public static function routes(): void {
+		register_rest_route( Protocol::NS, self::STATE, array(
+			'methods' => 'GET', 'permission_callback' => '__return_true', 'callback' => array( self::class, 'state' ),
+		) );
+		register_rest_route( Protocol::NS, self::OPENED, array(
+			'methods' => 'POST', 'permission_callback' => '__return_true', 'callback' => array( self::class, 'opened' ),
+		) );
+	}
+
+	/** @param mixed $request */
+	private static function order_from( $request ) {
+		$id = absint( $request->get_param( 'order' ) );
+		$key = (string) $request->get_param( 'key' );
+		if ( $id < 1 || '' === $key ) { return null; }
+		$order = wc_get_order( $id );
+		if ( ! $order instanceof \WC_Order || Gateway::ID !== $order->get_payment_method() ) { return null; }
+		if ( ! hash_equals( (string) $order->get_order_key(), $key ) ) { return null; }
+		return $order;
+	}
+
+	/** 订单当前状态。只回「付了没有」「还能不能付」，不回任何收单方的东西。 */
+	public static function state( \WP_REST_Request $request ) {
+		$order = self::order_from( $request );
+		if ( ! $order ) { return new \WP_Error( 'vc_ultipay_not_found', 'Order not found.', array( 'status' => 404 ) ); }
+		$paid = (bool) $order->is_paid();
+		$response = new \WP_REST_Response( array(
+			'paid'     => $paid,
+			'closed'   => ! $paid && ! $order->needs_payment(),
+			'redirect' => $paid ? $order->get_checkout_order_received_url() : null,
+		), 200 );
+		$response->header( 'Cache-Control', 'no-store, max-age=0' );
+		return $response;
+	}
+
+	/**
+	 * 顾客的浏览器确实把收银台加载出来了。
+	 *
+	 * 这条只改订单备注和一个计数，不改状态、不改金额。第一次留备注，之后只累加，
+	 * 免得刷新几次就把订单备注刷满。
+	 */
+	public static function opened( \WP_REST_Request $request ) {
+		$order = self::order_from( $request );
+		if ( ! $order ) { return new \WP_Error( 'vc_ultipay_not_found', 'Order not found.', array( 'status' => 404 ) ); }
+		$count = (int) $order->get_meta( '_vc_ultipay_opened' );
+		if ( $count < 1 ) {
+			$order->add_order_note( 'Ultipay：顾客已经打开收银台（本站内嵌页加载成功）。' );
+			$order->update_meta_data( '_vc_ultipay_opened_at', (string) time() );
+		}
+		$order->update_meta_data( '_vc_ultipay_opened', (string) min( 999, $count + 1 ) );
+		$order->save();
+		$response = new \WP_REST_Response( array( 'ok' => true ), 200 );
+		$response->header( 'Cache-Control', 'no-store, max-age=0' );
+		return $response;
+	}
+}

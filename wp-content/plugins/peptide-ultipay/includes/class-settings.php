@@ -32,6 +32,7 @@ final class Settings {
 			'all_sites'     => 'no',
 			'sites'         => array(),
 			'test_mode'     => 'yes',
+			'embed'         => 'yes',
 		);
 	}
 
@@ -76,6 +77,7 @@ final class Settings {
 			'all_sites'     => self::flag( $raw['all_sites'] ),
 			'sites'         => self::site_ids( $raw['sites'] ),
 			'test_mode'     => self::flag( $raw['test_mode'] ),
+			'embed'         => self::flag( $raw['embed'] ),
 		);
 	}
 
@@ -89,11 +91,12 @@ final class Settings {
 
 	/** 下发给店铺的展示策略：只有展示用的字段，没有任何商户参数。 */
 	public static function policy( int $site_id ): array {
-		$out = array( 'version' => 1, 'enabled' => false, 'title' => 'Credit card', 'description' => '', 'test_mode' => true );
+		$out = array( 'version' => 1, 'enabled' => false, 'title' => 'Credit card', 'description' => '', 'test_mode' => true, 'embed' => false );
 		try { $config = self::load(); } catch ( \Throwable $error ) { return $out; }
 		$out['title'] = '' !== $config['title'] ? $config['title'] : 'Credit card';
 		$out['description'] = $config['description'];
 		$out['test_mode'] = $config['test_mode'];
+		$out['embed'] = $config['embed'];
 		if ( ! self::authorized( $site_id ) ) { return $out; }
 		try { self::validate_enabled( $config ); } catch ( \Throwable $error ) { return $out; }
 		$out['enabled'] = true;
@@ -105,7 +108,7 @@ final class Settings {
 		$snapshot = self::snapshot();
 		self::guard_revision( $snapshot['revision'], $input['revision'] ?? null );
 		$candidate = $snapshot['raw'];
-		foreach ( array( 'enabled', 'all_sites', 'test_mode' ) as $key ) {
+		foreach ( array( 'enabled', 'all_sites', 'test_mode', 'embed' ) as $key ) {
 			$candidate[ $key ] = ( array_key_exists( $key, $input ) && self::flag( $input[ $key ] ) ) ? 'yes' : 'no';
 		}
 		foreach ( array( 'title' => 120, 'description' => 1000 ) as $key => $limit ) {

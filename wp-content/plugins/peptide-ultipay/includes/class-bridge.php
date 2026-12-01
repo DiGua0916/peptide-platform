@@ -57,7 +57,9 @@ final class Bridge {
 			|| ! is_string( $data['description'] ?? null ) || mb_strlen( $data['description'] ) > 1000 ) {
 			throw new Protocol_Error( 'hub_policy_invalid', 503 );
 		}
-		return array( 'version' => 1, 'enabled' => $data['enabled'], 'title' => $data['title'], 'description' => $data['description'], 'test_mode' => $data['test_mode'] );
+		// embed 是后加的字段：总后台还没发新版时它不在报文里，当成关掉，退回原来的直接跳转。
+		return array( 'version' => 1, 'enabled' => $data['enabled'], 'title' => $data['title'], 'description' => $data['description'],
+			'test_mode' => $data['test_mode'], 'embed' => true === ( $data['embed'] ?? null ) );
 	}
 
 	/**

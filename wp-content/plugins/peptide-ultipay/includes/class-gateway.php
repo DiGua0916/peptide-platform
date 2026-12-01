@@ -41,6 +41,9 @@ final class Gateway extends \WC_Payment_Gateway {
 
 	public function is_test_mode(): bool { return $this->policy['test_mode'] ?? true; }
 
+	/** 开着就把顾客留在本站的付款页（收银台嵌在里面）；关掉就是原来的直接跳转。 */
+	public function is_embedded(): bool { return true === ( $this->policy['embed'] ?? false ); }
+
 	public function admin_options() {
 		echo '<h2>Ultipay</h2><p>'
 			. esc_html( '这个付款方式由总后台统一管理。商户配置、收款开关、授权店铺和交易记录都在总后台的「Ultipay 收款」页面。' )
@@ -76,7 +79,9 @@ final class Gateway extends \WC_Payment_Gateway {
 				return array( 'result' => 'failure' );
 			}
 			$order->add_order_note( 'Ultipay：已生成收银台链接，等待顾客付款。' );
-			return array( 'result' => 'success', 'redirect' => $session['url'] );
+			// 内嵌模式下顾客去的是本站的付款页，收银台在那一页的 iframe 里；
+			// 地址本身已经存进订单 meta，付款页只认 meta，不认地址栏传进来的任何东西。
+			return array( 'result' => 'success', 'redirect' => $this->is_embedded() ? Pay::url( $order ) : $session['url'] );
 		} catch ( \Throwable $error ) {
 			wc_add_notice( '现在无法开始付款。请稍后再试，或联系店铺。', 'error' );
 			return array( 'result' => 'failure' );

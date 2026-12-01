@@ -2,7 +2,7 @@
 /**
  * Plugin Name: VialCove — Ultipay Payments
  * Description: Ultipay hosted checkout. Merchant configuration and the provider callback live only at HQ; stores keep their own WooCommerce orders.
- * Version: 0.1.4
+ * Version: 0.2.0
  * Requires at least: 6.7
  * Requires PHP: 8.1
  * Text Domain: peptide-ultipay
@@ -19,7 +19,7 @@ defined( 'ABSPATH' ) || exit;
 
 define( 'VC_ULTIPAY_FILE', __FILE__ );
 define( 'VC_ULTIPAY_DIR', __DIR__ );
-define( 'VC_ULTIPAY_VERSION', '0.1.4' );
+define( 'VC_ULTIPAY_VERSION', '0.2.0' );
 
 spl_autoload_register( static function ( $class ) {
 	$prefix = __NAMESPACE__ . '\\';
@@ -58,6 +58,7 @@ add_action( 'plugins_loaded', static function () {
 	}
 	if ( ! class_exists( '\WC_Payment_Gateway' ) ) { return; }
 	Bridge::register_hooks();
+	Pay::register_hooks();
 	add_filter( 'woocommerce_payment_gateways', static function ( $gateways ) {
 		$gateways[] = new Gateway();
 		return $gateways;

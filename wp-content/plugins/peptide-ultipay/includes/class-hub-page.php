@@ -141,7 +141,9 @@ final class Hub_Page {
 						<td><label><input type="checkbox" name="enabled" value="yes" <?php checked( Settings::flag( $raw['enabled'] ) ); ?>> 开启 Ultipay 收款</label>
 							<p class="description">新建时默认关闭。核对参数、选好店铺、关掉「测试商户」之后再开。</p>
 							<label><input type="checkbox" name="test_mode" value="yes" <?php checked( Settings::flag( $raw['test_mode'] ) ); ?>> 测试商户</label>
-							<p class="description">只在使用收单方提供的测试商户时勾选。这个开关不会切换收单方环境、也不会模拟付款；正式环境不能开着它收款。</p></td></tr>
+							<p class="description">只在使用收单方提供的测试商户时勾选。这个开关不会切换收单方环境、也不会模拟付款；正式环境不能开着它收款。</p>
+							<label><input type="checkbox" name="embed" value="yes" <?php checked( Settings::flag( $raw['embed'] ) ); ?>> 收银台嵌在本站付款页里（不跳站）</label>
+							<p class="description">开着：顾客留在本店域名的付款页上，收银台在页面里的框内；付款成功后本站自动跳到收款成功页，并且订单上会记一条「顾客已经打开收银台」。<strong>关掉：</strong>退回原来的直接跳到收单方页面。改完 60 秒内生效，不用发版。</p></td></tr>
 					<tr><th scope="row">授权店铺</th>
 						<td><label><input type="checkbox" name="all_sites" value="yes" <?php checked( Settings::flag( $raw['all_sites'] ) ); ?>> 全部已接入店铺</label>
 							<p class="description">只在主站跑的时候，<strong>不要</strong>勾这个，下面单独选。</p>
