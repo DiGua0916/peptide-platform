@@ -32,7 +32,9 @@ final class Settings {
 			'all_sites'     => 'no',
 			'sites'         => array(),
 			'test_mode'     => 'yes',
-			'embed'         => 'yes',
+			// 默认关：发版本身不改变顾客看到的流程，勾上才切到本站付款页。
+			// 关着的时候付款页照样能凭「订单号 + 订单密钥」直接打开，方便先拿真实小额订单验收。
+			'embed'         => 'no',
 		);
 	}
 
