@@ -251,3 +251,90 @@
 6. 内嵌模式下 `confirm` 消息的 payload 有哪些字段，能不能拿到 Checkout ID 用来对单。
 7. 把《Ultipay 独立站接入指南》给我们一份。
 8. 顺带：Apple Pay / Google Pay 能不能开。
+
+## 内嵌实测（2026-12-01 14:02–14:05 UTC，s0001 生产）
+
+上一节是读代码推出来的结论。这次在生产 s0001 上真的跑了一遍，结论要改一条：**不等他们的 SDK，我们自己用 iframe 就能做成「不跳站」。**
+
+### 先修了一个配置错误
+
+总后台「Ultipay 收款」的授权店铺当时是 **站点 13（s0007 阳）**，而 `peptide-ultipay` 只在 s0001 装了（五个子店 inactive）。等于这条通道**谁都用不上**：s0007 没插件，s0001 没授权。
+
+改成只授权**站点 2（s0001）**，`enabled=yes`，其余字段一个没动（revision 3 → 4，走 `Settings::save()`，没有直接写库）。改完 s0001 上 `vc_ultipay`：`enabled=yes available=true title=GoodCard`，结账页重新出现三个选项。
+
+> **这是一次顾客可见的生产变更。** 要关掉：总后台 → Ultipay 收款 → 取消「开启 Ultipay 收款」→ 保存，60 秒内生效。
+
+### 真实建单
+
+s0001 订单 **12012**（$1.00，GoodCard，pending，只有一条 fee，不含商品、不减库存，备注已写「内部测试，勿发货」）→ 引用 `12012-1` → 收单方 `ref u-2-12012-1`，`state=created`、`test_mode=0`、`已建请款`，收银台链接 `https://link.reevol.com/reevol/meiji/731521`。
+
+链路：`link.reevol.com`（S3 上的 301）→ `app.reevol.com/v1/checkout-v3?t=<JWT>`。响应头**没有** `X-Frame-Options`，**没有** `Content-Security-Policy`。
+
+### iframe 实测通过（关键结论）
+
+在 `https://www.vialcovepeptides.com/` 页面上注入 iframe 指向上面那个收银台地址，**整条付款流程在我们域名下完整跑通**：
+
+| 步骤 | 独立页 | 嵌在我们站内 |
+| --- | --- | --- |
+| 页面渲染 | ✅ | ✅ |
+| 「continue as a guest」 | ✅ | ✅ 可点 |
+| 填姓名 / 邮箱 → Continue | ✅ | ✅ 可输入可提交 |
+| 展开 Credit or Debit Card | ✅ | ✅ |
+| 卡表单（Stripe Elements，**再嵌一层** iframe） | ✅ | ✅ 正常渲染 |
+| 控制台报错 | — | **0 条** |
+
+地址栏全程是 `www.vialcovepeptides.com`。**没有输入过任何卡号**，这一笔还是未支付。
+
+### 他们的「内嵌」到底是什么——这次有定论
+
+反编译 `index-0.0.602.js`，找到入口函数：
+
+```js
+function vmt(){ const t = new URLSearchParams(window.location.search).get("t") ?? "";
+  return jsx(hmt, { token: t, datadogConfig: gmt }); }
+document.getElementById("root") && createRoot(root).render(<StrictMode><vmt/></StrictMode>);
+```
+
+入口**只读 URL 上的 `t`**，`sdkOptions`、`callbacks`、`theme` 一律不传。而 `isEmbedded: !!(sdkOptions?.type)`。
+
+所以：
+
+1. **URL 上加 `type=modal` 永远不可能生效**——这个页面根本不解析它。上一节的实测现象在这里有了代码层面的解释。
+2. 内嵌模式只存在于**另一个宿主页面**里，由他们的 SDK 把 `sdkOptions` 传进去。`postMessage` 的 `confirm` / `close` 回调也只在那条路径上发。
+3. **SDK 确实拿不到**：npm 上 `@40seas/checkout`、`@40seas/sdk`、`40seas`、`@reevol/checkout`、`reevol` 全 404；`app.reevol.com` 上 `/sdk.js`、`/v1/sdk.js`、`/v1/checkout-v3/embed.js` 等一律 403。
+
+**顺带挖到上游是谁**：bundle 里写死 `API_URL: "https://api.40seas.com"`。Reevol 是 **40Seas**（B2B 贸易信贷/发票支付）的白标，卡表单是 **Stripe Elements**。页面上的 Payment Terms / Due Date / Invoice Amount / Company Name / Reason of Payment / Direct Debit / Wire Transfer 全是 B2B 发票那一套，**不是给零售买家设计的**。页面还加载了 `startRecording-0.0.602.js`（会话录制），顾客在收银台上的操作他们那边是录的。
+
+所以「他说的内嵌」和「我们理解的内嵌」：**他没骗人，产品里确实有**，但要用得上得他们给 SDK；而我们不等 SDK 也能做到最值钱的那部分。
+
+### 不等 SDK 能做到什么、做不到什么
+
+能做到（靠我们自己的 iframe）：
+
+- 顾客**不跳站**，地址栏全程是我们的域名。
+- **知道他是不是真的去付款了**：iframe 的 `load` 事件就是「他确实打开了收银台」，当场打一个埋点；从来没触发过 = 他点完下单就关了。这是第 2 条需求的答案。
+- **付完能回来**：我们自己的页面轮询自己的订单状态，一变已付款就跳本站的 thank-you 页（Purchase 像素和 CAPI 照常）。**不需要他们提供 return_url**，这条绕过去了。
+- 页面四周是我们的壳：本站 logo、「返回订单」、「付款遇到问题？」的入口。失败的顾客不会再找不到路回来。
+
+做不到（必须他们改）：
+
+- `signupRequired: true` 那一屏（Sign in / continue as a guest）关不掉——`skipAuth` 在他们的参数表里是 `blocked`，token 里也写死了。
+- 预填付款人姓名 / 邮箱。我们建单时传了 `firstname` / `lastname` / `email`，他们把它塞进了「Company Name」，付款人那一屏还是空的，顾客要重填一遍。
+- `confirm` / `close` 的 postMessage 收不到（没 SDK），所以「顾客关掉弹层 = 放弃」这个即时信号拿不到，只能靠轮询和 iframe 加载与否推断。
+- Apple Pay / Google Pay：底层是 Stripe，技术上做得到，但要他们在 40Seas 那边开，并且 Apple Pay 的域名验证是在 `app.reevol.com` 上做，不在我们这边。
+- 币种选择器和那套 B2B 文案是他们页面上的，改不了。
+
+### 移动端的问题（FB 流量相关）
+
+375px 下，**右边那块 Order Summary 整个跑到付款表单上面**，顾客要先滑过 Payment Terms / Due Date / Invoice Amount / Change Currency / Billing Details 一整屏才看得到付款方式。跳转和内嵌都一样，是他们的响应式顺序。内嵌的好处是我们至少能在 iframe 外面先给一句话和一个明显的下一步。
+
+### 还没做
+
+**内嵌页本身没写代码，也没发布。** 要做的是 `peptide-ultipay` 的一次改动（自己域名下的付款页 + iframe + 订单状态轮询 + 埋点），按本项目的规矩得先在沙盒跑一遍给店主验收，再走 F1 发布。这次只做了实测和取证，没有改任何插件文件，没有往服务器推过文件。
+
+**留在 s0001 的试单**：12012（$1.00，GoodCard，待付款，就是这一笔）。60 分钟未付会被 WooCommerce 自动取消，不用管。
+
+### 要问对接人的（在上一节八条之外补两条）
+
+9. 顾客在收银台上要重填姓名和邮箱——我们建单时传的 `firstname` / `lastname` / `email` 被当成了 Company Name。付款人信息能不能按我们传的预填？
+10. 移动端能不能把 Order Summary 放到付款表单**下面**？现在顾客要滑一整屏才看到付款方式。
