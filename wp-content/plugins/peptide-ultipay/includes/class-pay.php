@@ -217,7 +217,7 @@ iframe{display:block;width:100%;height:1180px;border:0;background:#fff}
 	<div id="vcwallet" hidden>
 		<div class="wallet">
 			<a id="vcwallet-go" class="wbtn" href="<?php echo esc_url( $checkout ); ?>" target="_blank" rel="noopener" referrerpolicy="origin"><span id="vcwallet-label">Pay with Apple Pay or Google Pay</span></a>
-			<small>Opens the payment page in a new tab. There, tap <strong>continue as a guest</strong>, enter your name and email, then choose <strong>Credit or Debit Card</strong> &mdash; <span data-wallet-name>your wallet</span> shows there if it is set up on this device.</small>
+			<small>Opens in a new tab. There: <strong>continue as a guest</strong> &rarr; name and email &rarr; <strong>Credit or Debit Card</strong> &rarr; <span data-wallet-name>your wallet</span>, if it is set up on this device.</small>
 		</div>
 		<p class="or"><span>or pay by card below</span></p>
 	</div>
