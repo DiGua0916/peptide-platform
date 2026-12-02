@@ -122,8 +122,12 @@ class Cart:
 
 
 def pick_product(store):
-    """公开的商品接口里找一个现在能买的（多规格商品取第一个款式）。"""
-    status, body, _ = http(store + "/?rest_route=/wc/store/v1/products&per_page=10&stock_status=instock&_fields=id,variations,is_in_stock,is_purchasable")
+    """公开的商品接口里找一个现在能买的（多规格商品取第一个款式）。
+
+    只在前台目录里看得见的商品里挑（catalog_visibility=catalog）。接口默认把「目录隐藏」的商品也列出来，
+    而且按新建时间排最前：2026-12-02 主站多了一个 $1 的隐藏测试商品，不加这个条件验收就会拿它下单，
+    被最低消费规则拒掉，把发布误判回滚。顾客在目录里买不到的商品，本来也不该拿来验收。"""
+    status, body, _ = http(store + "/?rest_route=/wc/store/v1/products&per_page=10&stock_status=instock&catalog_visibility=catalog&_fields=id,variations,is_in_stock,is_purchasable")
     if status != 200:
         return None, None
     try:
