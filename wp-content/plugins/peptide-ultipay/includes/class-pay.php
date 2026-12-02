@@ -125,6 +125,9 @@ final class Pay {
 			'window'  => self::WINDOW,
 			'order'   => $order->get_id(),
 		) );
+		// 这一页按订单出内容，还要种一个 cookie，任何缓存都不能存它。
+		nocache_headers();
+		Rescue::remember( $order );
 		status_header( 200 );
 		header( 'Content-Type: text/html; charset=utf-8' );
 		header( 'X-Robots-Tag: noindex, nofollow', true );

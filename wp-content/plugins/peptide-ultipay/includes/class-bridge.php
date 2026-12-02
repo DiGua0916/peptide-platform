@@ -17,6 +17,8 @@ final class Bridge {
 
 	public static function register_hooks(): void {
 		add_action( 'rest_api_init', array( self::class, 'routes' ) );
+		// 90：上次用本通道没付成的回头客，先把本通道从列表里拿掉（见 Rescue）。必须排在同名顶替之前。
+		add_filter( 'woocommerce_available_payment_gateways', array( Rescue::class, 'filter' ), 90 );
 		// 100：排在各家自己往列表里加减付款方式之后。
 		add_filter( 'woocommerce_available_payment_gateways', array( self::class, 'replace_same_title' ), 100 );
 	}
@@ -76,9 +78,10 @@ final class Bridge {
 			|| ! is_string( $data['description'] ?? null ) || mb_strlen( $data['description'] ) > 1000 ) {
 			throw new Protocol_Error( 'hub_policy_invalid', 503 );
 		}
-		// embed、replace 是后加的字段：总后台还没发新版时它们不在报文里，一律当成关掉。
+		// embed、replace、fallback 是后加的字段：总后台还没发新版时它们不在报文里，一律当成关掉。
 		return array( 'version' => 1, 'enabled' => $data['enabled'], 'title' => $data['title'], 'description' => $data['description'],
-			'test_mode' => $data['test_mode'], 'embed' => true === ( $data['embed'] ?? null ), 'replace' => true === ( $data['replace'] ?? null ) );
+			'test_mode' => $data['test_mode'], 'embed' => true === ( $data['embed'] ?? null ), 'replace' => true === ( $data['replace'] ?? null ),
+			'fallback' => true === ( $data['fallback'] ?? null ) );
 	}
 
 	/**

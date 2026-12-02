@@ -38,6 +38,9 @@ final class Settings {
 			// 同名顶替（店主 2026-12-02）：授权店铺里名称和本通道相同的原付款方式不再显示，本通道顶在它的位置。
 			// 默认关：不勾就是老样子，结账页多出一项。
 			'replace'       => 'no',
+			// 回头客走原来的付款方式（店主 2026-12-02，「这个很重要」）：某位顾客上次用这条通道没付成，
+			// 他再回来时结账页给他店里原来的付款方式。默认开。
+			'fallback'      => 'yes',
 		);
 	}
 
@@ -84,6 +87,7 @@ final class Settings {
 			'test_mode'     => self::flag( $raw['test_mode'] ),
 			'embed'         => self::flag( $raw['embed'] ),
 			'replace'       => self::flag( $raw['replace'] ),
+			'fallback'      => self::flag( $raw['fallback'] ),
 		);
 	}
 
@@ -97,13 +101,14 @@ final class Settings {
 
 	/** 下发给店铺的展示策略：只有展示用的字段，没有任何商户参数。 */
 	public static function policy( int $site_id ): array {
-		$out = array( 'version' => 1, 'enabled' => false, 'title' => 'Credit card', 'description' => '', 'test_mode' => true, 'embed' => false, 'replace' => false );
+		$out = array( 'version' => 1, 'enabled' => false, 'title' => 'Credit card', 'description' => '', 'test_mode' => true, 'embed' => false, 'replace' => false, 'fallback' => false );
 		try { $config = self::load(); } catch ( \Throwable $error ) { return $out; }
 		$out['title'] = '' !== $config['title'] ? $config['title'] : 'Credit card';
 		$out['description'] = $config['description'];
 		$out['test_mode'] = $config['test_mode'];
 		$out['embed'] = $config['embed'];
 		$out['replace'] = $config['replace'];
+		$out['fallback'] = $config['fallback'];
 		if ( ! self::authorized( $site_id ) ) { return $out; }
 		try { self::validate_enabled( $config ); } catch ( \Throwable $error ) { return $out; }
 		$out['enabled'] = true;
@@ -115,7 +120,7 @@ final class Settings {
 		$snapshot = self::snapshot();
 		self::guard_revision( $snapshot['revision'], $input['revision'] ?? null );
 		$candidate = $snapshot['raw'];
-		foreach ( array( 'enabled', 'all_sites', 'test_mode', 'embed', 'replace' ) as $key ) {
+		foreach ( array( 'enabled', 'all_sites', 'test_mode', 'embed', 'replace', 'fallback' ) as $key ) {
 			$candidate[ $key ] = ( array_key_exists( $key, $input ) && self::flag( $input[ $key ] ) ) ? 'yes' : 'no';
 		}
 		foreach ( array( 'title' => 120, 'description' => 1000 ) as $key => $limit ) {
