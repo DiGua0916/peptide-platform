@@ -147,6 +147,10 @@ html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font:16px/1.5
 .head h1{margin:0 0 4px;font-size:19px;line-height:1.3}
 .head p{margin:0;color:var(--muted);font-size:14px}
 .amt{font-weight:700}
+.steps{list-style:none;margin:0 16px 12px;padding:12px 14px;background:#fff;border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;gap:8px;font-size:14px;line-height:1.4}
+.steps li{display:flex;align-items:flex-start;gap:10px;margin:0}
+.steps i{flex:none;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-style:normal;font-size:12px;font-weight:700;line-height:22px;text-align:center}
+.steps small{display:block;color:var(--muted);font-size:13px}
 .frame{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:0 16px}
 iframe{display:block;width:100%;height:1180px;border:0;background:#fff}
 .note{margin:14px 16px 0;color:var(--muted);font-size:13px;line-height:1.6}
@@ -156,6 +160,7 @@ iframe{display:block;width:100%;height:1180px;border:0;background:#fff}
 .state.ok{background:#e7f6ec;color:#15603a}
 .state.warn{background:#fdf3e2;color:#7a5311}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (min-width:700px){.steps{flex-direction:row;gap:20px}.steps li{flex:1}}
 @media (max-width:600px){iframe{height:1320px}.head h1{font-size:17px}}
 </style>
 </head>
@@ -169,6 +174,12 @@ iframe{display:block;width:100%;height:1180px;border:0;background:#fff}
 		<h1>Complete your payment</h1>
 		<p>Order #<?php echo esc_html( $order->get_order_number() ); ?> &middot; <span class="amt"><?php echo esc_html( $total ); ?></span> &middot; You are still on <?php echo esc_html( wp_parse_url( home_url( '/' ), PHP_URL_HOST ) ); ?></p>
 	</div>
+	<?php // 收单方的收银台要顾客先选「访客」并填姓名邮箱，付款方式才解锁；这一步在框里面，我们去不掉，只能在框外面说清楚怎么走。 ?>
+	<ol class="steps" aria-label="How to pay">
+		<li><i>1</i><span>In the secure box below, tap <strong>continue as a guest</strong><small>No account or sign-in needed.</small></span></li>
+		<li><i>2</i><span>Enter your <strong>name and email</strong></span></li>
+		<li><i>3</i><span>Choose <strong>Credit or Debit Card</strong> and pay</span></li>
+	</ol>
 	<div id="state" class="state" role="status" aria-live="polite"></div>
 	<div class="frame">
 		<iframe id="vcpay" src="<?php echo esc_url( $checkout ); ?>" title="Secure payment form" allow="payment *" referrerpolicy="origin" loading="eager"></iframe>

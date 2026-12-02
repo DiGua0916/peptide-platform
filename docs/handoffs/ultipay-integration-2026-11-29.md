@@ -250,6 +250,21 @@
 5. 「Sign in / continue as a guest」那一行能不能去掉：给我们放开 `skipAuth`（现在是 blocked），或者让独立收银台页直接进访客模式。
 6. 内嵌模式下 `confirm` 消息的 payload 有哪些字段，能不能拿到 Checkout ID 用来对单。
 7. 把《Ultipay 独立站接入指南》给我们一份。
+
+**2026-12-02 补充：二次登录这一步的确切原因，以及最省事的要求。**
+
+- 我们的 token 里是 `loginMode: "disabled"`、`signupRequired: true`、`modalVariant: "modal-v3"`。
+- 他们有三版收银台页面都还在线上：`/v1/checkout`（0.0.2812）、`/v1/checkout-v2`（0.0.633）、`/v1/checkout-v3`（0.0.602）。
+- **v2 认 `loginMode`**：`Vv = (loginMode, sdk, signupRequired, skipAuthProvider) => skipAuthProvider ? Disabled : loginMode || (...)`，为 `disabled` 时不挂登录组件，取到订单后直接进 `currency` / `select-payment`。
+- **v3 不认**：脚本里没有 `loginMode` / `signupRequired` 这两个名字；登录卡片只在 SDK 的 `skipAuth`（标了 blocked）时才不显示，`canPayAsGuest` 写死 true。所以 v3 上顾客必须点 continue as a guest、填姓名邮箱，付款方式才解锁。
+- **用哪一版是他们服务器定的**：v1 / v2 取到订单后看 `resolvedCheckoutVariant`，是 `checkout-v3` 就 `location.replace` 过去。实测拿 12012 的 token 打开 `/v1/checkout-v2?t=…`，立刻被转回 v3。我们这边换不了。
+- SDK 文档在 `docs.40seas.com`，有密码（跳 `/password`）；npm 上没有公开的包。
+
+给对接人的要求，按他们改起来的难度从小到大：
+
+1. 把我们商户（Meiji）的收银台版本从 `checkout-v3` 切回 `checkout-v2`（就是 `resolvedCheckoutVariant` 那个设置）。v2 认我们已有的 `loginMode: disabled`，顾客不用再登录或填访客信息。
+2. 或者让 v3 也认 `loginMode: disabled`：直接进访客模式，付款人姓名和邮箱用我们建单时传的 `firstname` / `lastname` / `email`。
+3. 或者给 SDK 和 `docs.40seas.com` 的密码，并对我们放开 `skipAuth`、`payer` 预填。
 8. 顺带：Apple Pay / Google Pay 能不能开。
 
 ## 内嵌实测（2026-12-01 14:02–14:05 UTC，s0001 生产）
