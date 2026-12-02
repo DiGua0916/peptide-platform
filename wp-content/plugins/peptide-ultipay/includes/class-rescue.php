@@ -99,7 +99,8 @@ final class Rescue {
 		$orders = wc_get_orders( array_merge( array(
 			'type'         => 'shop_order',
 			'limit'        => 1,
-			'orderby'      => 'date',
+			// 按订单号取最新的：订单号只增不减；按创建时间排的话，同一秒里的两张单谁在前不确定。
+			'orderby'      => 'ID',
 			'order'        => 'DESC',
 			'status'       => array_merge( array_keys( wc_get_order_statuses() ), array( 'wc-checkout-draft' ) ),
 			'date_created' => '>' . ( time() - self::DAYS * DAY_IN_SECONDS ),
