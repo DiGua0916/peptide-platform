@@ -428,3 +428,14 @@ document.getElementById("root") && createRoot(root).render(<StrictMode><vmt/></S
 - 总后台 Ultipay 配置是 **revision 6，授权店铺 `[2, 12]`**——主站又勾上了（11:28 UTC 那次改成只有 12，是 revision 5）。不是这个会话改的，应该是店主测试时在后台页面勾的。主站因此也在用新通道顶替原来的 Credit card。
 - 新通道一共有 3 笔付成并回写店铺，都是主站的 $1 测试单：11928（11-29）、12022（12-02 11:02 UTC）、12026（12-02 13:38 UTC）。后两笔走的是内嵌付款页。
 - 李军店 12-02 14:16–15:02 UTC 同一个人连下 8 张未付款的单（12046–12049、12051–12054，应为店主测试）。12046 走新通道没付，之后「回头客走原来的付款方式」生效，12047–12049 的 Credit card 走的是老通道；12054 换了邮箱，又是新通道。这是这个开关在生产上第一次真的触发，订单 12046 上有那条备注。
+
+## 收单方结账页脚本把数据发往哪里（2026-12-02 查 0.0.605）
+
+店主问「这个脚本是什么，会不会偷客户信息」。把 `app.reevol.com/v1/checkout-v3/` 当天的 `index`、`vendor`、`startRecording`、`profiler`、`stripe.esm` 五个文件重新下载读了一遍。
+
+- 它们是收单方结账页自己的程序（`index` 是他们的业务代码，`vendor` 是通用组件库）。运行在 `app.reevol.com` 这个域名的 iframe 里，受浏览器同源隔离，读不到我们店铺页面上的任何东西。
+- 我们建单时交给收单方的只有：商户号、支付引用、金额、币种、姓名、邮箱、账单地址，以及一个由邮箱算出来的匿名买家编号（`Client::customer_id()`，HMAC，不是邮箱本身）。不发手机号、商品、IP（`Hub::payload()` 的白名单和 `Client::body()`）。
+- 脚本里出现的外部主机：他们自己的接口和登录服务（`api.40seas.com`、`auth-v2.reevol.com` 等）、`js.stripe.com`、`fonts.googleapis.com`、Datadog、两个 CloudFront 静态主机、`www.zyla.com`（一种付款方式，本商户没有）、`wa.me`（链接）。
+- **Datadog RUM + 会话回放是开着的，而且是 100%**：`sessionSampleRate:100`、`sessionReplaySampleRate:100`、`trackUserInteractions:true`，`defaultPrivacyLevel:"mask-user-input"`（输入框里打的字打码，页面上显示的文字照录）、`enablePrivacyForActionName:true`，上报前把页面地址和来源地址过一遍 `gE()`。卡表单在 Stripe 自己的跨域 iframe 里，回放录不到。
+- **Mixpanel 在这一版里是空壳**：`vendor` 里带着库，但 `kfe()` 返回的是 `{track:()=>{},identify:e=>{},…}`，所有统计调用什么都不做。`hubspot` 只是数据模型里的字段名。没有 Google Analytics、Facebook 像素、TikTok、Hotjar、FullStory、LogRocket、Segment、Sentry、Intercom、Clarity、PostHog。
+- 只能说明当天这一版：他们两天里从 0.0.602 发到了 0.0.605，随时会变；他们服务器拿到数据之后怎么用，从外面看不到。老通道（`valewood-llc.com`）的页面没有查过。
