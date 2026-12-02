@@ -445,7 +445,7 @@ final class Mail_Outbox {
 	 *
 	 * @param string[] $to
 	 */
-	public static function send_manual( array $to, string $subject, string $body, int $order_id = 0 ) {
+	public static function send_manual( array $to, string $subject, string $body, int $order_id = 0, array $extra_headers = array() ) {
 		$to = array_values( array_unique( array_filter( array_map( 'sanitize_email', $to ), 'is_email' ) ) );
 		if ( ! $to ) {
 			return new \WP_Error( 'pc_mail_to', '请填写至少一个有效的收件邮箱。' );
@@ -473,6 +473,12 @@ final class Mail_Outbox {
 		$reply   = sanitize_email( (string) get_option( 'woocommerce_email_from_address', get_option( 'admin_email' ) ) );
 		if ( is_email( $reply ) && ! str_ends_with( $reply, '.local' ) ) {
 			$headers[] = 'Reply-To: ' . $reply;
+		}
+		// 收件箱回信带 In-Reply-To / References，顾客的邮箱会把它和原来那封排在一起（2026-12-02）。
+		foreach ( $extra_headers as $h ) {
+			if ( is_string( $h ) && preg_match( '/^(In-Reply-To|References):\s*<[^<>\r\n]+>$/i', $h ) ) {
+				$headers[] = $h;
+			}
 		}
 		self::mark_manual( 'manual', $order instanceof \WC_Order ? $order->get_id() : 0 );
 		$ok = wp_mail( $to, $subject, $html, $headers );

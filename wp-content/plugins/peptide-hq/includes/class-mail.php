@@ -185,6 +185,8 @@ final class Mail {
 		foreach ( array_slice( (array) ( $p['headers'] ?? array() ), 0, 30 ) as $line ) {
 			$line = trim( str_replace( array( "\r", "\n" ), '', (string) $line ) );
 			if ( preg_match( '/^(content-type|reply-to|cc|bcc)\s*:/i', $line ) && strlen( $line ) < 1000 ) { $headers[] = $line; }
+			// 2026-12-02：店铺收件箱回信带 In-Reply-To / References（只收一个 <…> 的标准格式），顾客邮箱把回信和原信排在一起。
+			elseif ( preg_match( '/^(in-reply-to|references)\s*:\s*<[^<>\s]{3,250}>$/i', $line ) ) { $headers[] = $line; }
 		}
 		// 2026-11-09：每家店用自己域名的发件地址（FluentSMTP 里按发件地址配好的连接），显示名用店铺的英文品牌名；
 		// 没配的店退回总后台默认发信邮箱。
