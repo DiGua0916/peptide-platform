@@ -1,0 +1,82 @@
+--- a/vc-cro-phase1/assets/js/vc-cro-module7.js
++++ b/vc-cro-phase1/assets/js/vc-cro-module7.js
+@@ -68,6 +68,41 @@
+ 
+ 	function PENDING_COOKIE_NAME() {
+ 		return PENDING_KEY;
++	}
++
++	/* 2026-12-03 fix (owner request): the rescue modal opened on top of the embedded card form
++	   (`/checkout/order-pay/<id>/`) seconds after the order was placed, before any payment attempt,
++	   and re-opened every time the shopper came back to the tab. See evaluatePendingOrderRescue(). */
++	const DISMISS_KEY = 'vc_rescue_dismissed';
++
++	// Order id of the pay page we are on (0 when this is not an order-pay page).
++	function payPageOrderId() {
++		const m = /\/order-pay\/(\d+)/.exec(location.pathname);
++		if (m) return Number(m[1]);
++		const q = new URLSearchParams(location.search).get('order-pay');
++		return q && /^\d+$/.test(q) ? Number(q) : 0;
++	}
++
++	function rescueDismissTag(info) {
++		return info && info.order_id ? (String(info.order_id) + ':' + String(info.status || '')) : '';
++	}
++
++	function markRescueDismissed(info) {
++		const tag = rescueDismissTag(info);
++		if (!tag) return;
++		try {
++			window.sessionStorage.setItem(DISMISS_KEY, tag);
++		} catch (_) {}
++	}
++
++	function rescueWasDismissed(info) {
++		const tag = rescueDismissTag(info);
++		if (!tag) return false;
++		try {
++			return window.sessionStorage.getItem(DISMISS_KEY) === tag;
++		} catch (_) {
++			return false;
++		}
+ 	}
+ 
+ 	function cleanPhoneClient(raw) {
+@@ -316,13 +351,19 @@
+ 		function closeModal() {
+ 			rescueModalOpen = false;
+ 			backdrop.remove();
++		}
++
++		// Closed by the shopper = stays closed for this order until its status changes.
++		function dismissModal() {
++			markRescueDismissed(info);
++			closeModal();
+ 		}
+ 
+ 		backdrop.querySelectorAll('[data-vc-rescue-close]').forEach(function (btn) {
+-			btn.addEventListener('click', closeModal);
++			btn.addEventListener('click', dismissModal);
+ 		});
+ 		backdrop.addEventListener('click', function (e) {
+-			if (e.target === backdrop) closeModal();
++			if (e.target === backdrop) dismissModal();
+ 		});
+ 
+ 		const retryBtn = backdrop.querySelector('[data-vc-rescue-retry]');
+@@ -416,6 +457,15 @@
+ 			}
+ 
+ 			if (data.needs_rescue) {
++				// On the pay page the shopper is about to pay (or is paying): only interrupt when
++				// this very order's payment has actually failed.
++				const payPageId = payPageOrderId();
++				if (payPageId && !(payPageId === Number(pending.id) && data.status === 'failed')) {
++					return;
++				}
++				if (rescueWasDismissed(data)) {
++					return;
++				}
+ 				unlockFrozenCheckoutButton();
+ 				openRescueModal(data);
+ 			}

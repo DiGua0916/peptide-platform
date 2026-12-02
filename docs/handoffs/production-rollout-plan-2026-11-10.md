@@ -1256,3 +1256,19 @@
 - 发布前先修了发布验收脚本（`8c79353f`，`tools/deployment/prod_check.py`）：主站的 Credit card 被新通道顶替之后，期望 `pc_panapay` 时排第一的变成 WALLET，它跳到 `checkout-v2.futurepay.global`，那张页面对脚本访问出 Cloudflare 人机验证（HTTP 403），原规则会判「付款页打不开」并回滚。现在这种情况记为跳过，不绕过；预检单 12029（改之前，失败）、12030（改之后，通过 12 / 失败 0 / 跳过 2），发布自己的验收单是 12031。三张都是主站的 WALLET 待付款单，不付款，到时自动取消。
 - 没有验的：iPhone 上下拉刷新是否真的被挡住、点输入框是否还放大、键盘弹出时输入框是否可见；钱包按钮在真机上的表现；收单方页面整页打开时是否真的出现 Apple Pay / Google Pay。都要店主用手机在主站 $1 测试单上看。
 - peptide-core 0.34.27 是另一个会话的改动（`ee2c137d`），这个会话只是在店主知情并确认的前提下把它一起发了，没有单独验它的功能。
+
+### 2026-12-02 17:25–17:33 UTC 手工改 vc-cro-phase1 的付款挽回弹窗脚本（不是 vc-release 发布；6 家店）
+- 所有者 12-03 凌晨（北京时间）在主会话发了李军店刷卡页的截图：刚进付款页就弹出「¿Pago Interrumpido? Completa tu Pedido Fácilmente」，问完原因后说「你来改」。
+- 弹窗不是我们的代码，来自 `vc-cro-phase1` 1.9.1 的 Module 7（`includes/class-vc-module7-payment-rescue.php` + `assets/js/vc-cro-module7.js`，12-01 19:37–19:55 UTC 由别人直接改在服务器上，6 家店 `mod7_enabled` 都开）。这个插件不在仓库里，也不在 vc-release 的组件里（`/srv/vialcove/store-plugins/sXXXX/vc-cro-phase1`，主站是软链）。
+- 原因：下单后它种一个 30 分钟的「有未付订单」标记（cookie + sessionStorage `vc_pending_order`），之后在任何结账类页面加载 350 ms 后、`pageshow`、每次切回标签页时查订单状态，未付就弹。它是为「从外部付款页按返回」写的，但老通道 Credit card 的付款页（`/checkout/order-pay/<id>/`，刷卡框内嵌）本身就是结账类页面，所以顾客还没输卡号弹窗就盖在刷卡框上，关掉后每次切回来再弹。主站复现：付款页带标记加载，弹窗自己出来。
+- 改动（只动 `assets/js/vc-cro-module7.js`，+53 / −3 行，补丁在 `docs/handoffs/patches/vc-cro-module7-rescue-popup-20261203.patch`）：
+  1. 在付款页上不弹，除非标记里的订单就是这一页的订单并且状态是 `failed`（真的付款失败）。
+  2. 顾客点 ×、「Return to Checkout / Volver al Pago」或点遮罩关掉后，记 `sessionStorage.vc_rescue_dismissed = 订单号:状态`，同一订单同一状态不再弹；状态变了（例如 pending → failed）可以再弹一次。
+  3. 其它不变：购物车 / 结账页上的挽回、Retry、拆单、WhatsApp 按钮、已付订单跳感谢页、PHP 一行没动。
+- 步骤：`vc-release status` 无锁（最新发布 #35）；原文件备份到店铺服务器 `/root/vialcove-backups/emergency-20261202T172543Z-vc-cro-module7/`（6 份，md5 ba55b4f6…）；`node --check` 本机和服务器各一次；先只换主站 s0001，浏览器验过再换 s0006–s0010。现在 6 份 md5 都是 `ea6830e0bad5d55fcfd6e960b4e8a70a`，root:root 644；6 个域名 HTTPS 取到的也是这一份。脚本地址带 `?ver=文件修改时间`，不用清缓存。
+- 验证：
+  - 本机模拟页面跑原版和修复版各 14 个场景：修复版全部符合预期；原版在付款页加载即弹、切回来再弹。
+  - 主站真实页面（测试单 12028，标记只设在我自己的浏览器里，订单没动）：付款页 + 标记 → 不弹（查了 1 次订单状态）；把状态查询的返回在浏览器里改成 `failed` → 弹；购物车页 + 标记 → 弹；点 × 后切回来、重新加载都不再弹；控制台无报错。
+  - 没验证：真实的刷卡被拒之后弹窗的时机（没有可用的失败订单，状态是在浏览器里模拟的）；子店页面没有访问（子店不做测试），只核对了文件和域名取到的脚本。
+- 注意：维护 vc-cro 的人下次整目录更新会把这一处盖回去，更新前要把补丁带上。
+- 退回去：把备份目录里的 `vc-cro-module7.js.sXXXX` 拷回各店原位置即可。
