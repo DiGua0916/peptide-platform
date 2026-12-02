@@ -352,7 +352,7 @@ document.getElementById("root") && createRoot(root).render(<StrictMode><vmt/></S
 - 预填付款人姓名 / 邮箱。我们建单时传了 `firstname` / `lastname` / `email`，他们把它塞进了「Company Name」，付款人那一屏还是空的，顾客要重填一遍。
   **2026-12-01 在 bundle 里查到了确切原因**：那一屏的默认值来自 `payerPrefill = ynt(sdkOptions.payer)`，只接受 `{ email, firstName, lastName }` 三个字段，而且**只能从 SDK 的 `sdkOptions` 传**。独立页的入口 `vmt()` 只读地址栏的 `t`，把 `{ token, datadogConfig }` 交给 `hmt`，**根本不传 sdkOptions**，所以这一屏在独立页上永远是空的——地址栏加 `&payer=…` 没用（`s6` 那张参数表里 `payer: "allowed"` 是 SDK 选项名，不是 URL 参数，那行 `Object.keys(s6).filter(...)` 的结果在代码里直接丢掉了）。独立页真正会读的地址栏参数只有 `t`、`debug`、`_ft_*`（功能开关）和 Zyla 回跳那几个。所以这条不是配置问题，**只有两条路：他们给 SDK，或者他们把付款人信息写进 token**。
 - `confirm` / `close` 的 postMessage 收不到（没 SDK），所以「顾客关掉弹层 = 放弃」这个即时信号拿不到，只能靠轮询和 iframe 加载与否推断。
-- Apple Pay / Google Pay：底层是 Stripe，技术上做得到，但要他们在 40Seas 那边开，并且 Apple Pay 的域名验证是在 `app.reevol.com` 上做，不在我们这边。
+- Apple Pay / Google Pay：底层是 Stripe，技术上做得到，但要他们在 40Seas 那边开。**内嵌时还要他们把我们每家店的域名登记进他们的 Stripe 账户**，见文末「Apple Pay / Google Pay（2026-12-02 查证）」。（这一行原来写的「域名验证只在 `app.reevol.com` 上做，不在我们这边」只对跳转方式成立，12-02 更正。）
 - 币种选择器和那套 B2B 文案是他们页面上的，改不了。
 
 ### 移动端的问题（FB 流量相关）
@@ -369,3 +369,15 @@ document.getElementById("root") && createRoot(root).render(<StrictMode><vmt/></S
 
 9. 顾客在收银台上要重填姓名和邮箱。你们前端的付款人那一屏读的是 `sdkOptions.payer`（`{ email, firstName, lastName }`），而 `app.reevol.com/v1/checkout-v3` 这个独立页不传 `sdkOptions`，所以永远是空的。**要么把 embed SDK 给我们**（我们自己传 `payer`），**要么把付款人信息写进你们生成的 token 里**。哪条都行，选一条。
 10. 移动端能不能把 Order Summary 放到付款表单**下面**？现在顾客要滑一整屏才看到付款方式。
+
+## Apple Pay / Google Pay（2026-12-02 查证）
+
+店主问这条通道支不支持 Apple Pay / Google Pay。结论：**现在没有。内嵌付款页下 Google Pay 出不来，Apple Pay 要收单方配合才可能出来。**
+
+- 接入指南（`ultipay-API.md`）全文没有提钱包。
+- 收银台（`checkout-v3` 0.0.605）给本商户的付款方式只有三项：Credit or Debit Card、Direct Debit（+$2.00）、Wire Transfer。12-02 用 s0001 的 $1 测试单 12016 的收银台链接打开核对，停在访客那一步，没有填任何东西。
+- 卡表单是 Stripe Payment Element：`paymentMethodTypes:["card"]`，没有传 `wallets`（Stripe 默认「能显示就显示」），脚本里也没有 Express Checkout / Payment Request 按钮，没有 `applePay` / `googlePay` 字样。所以钱包只可能作为卡表单里多出来的一项出现，前提是收单方的 Stripe 账户开了钱包并登记了域名。他们走 Connect（`getStripeRouting()` 返回 `publishableKey` + `connectedAccount`）；按 Stripe 文档，直连扣款时域名要按每个 connected account 用 API 登记。
+- **他们到底开没开，从外面看不到**：Stripe 只在顾客过了访客那一步、点开卡之后才加载。要确认只能过那一步去看（iPhone 上看 Apple Pay），或者直接问他们。
+- Stripe 文档对 iframe 的规定（Apple Pay 文档的 Web integration considerations，以及 Register domains for payment methods 的 Using an iframe）：Elements 所在的 iframe 必须和顶层页面同源，写明的唯一例外是 Safari 17+ 且 iframe 带 `allow="payment"`；顶层域名和 iframe 域名不同时，**两个域名都要登记在同一个 Stripe 账户上**。Google Pay 没有写这个例外。
+- 我们这边没有挡：付款页的 iframe 已经带 `allow="payment *"`，本站付款页和 `app.reevol.com` 都没有 `Permissions-Policy` 响应头。差的是他们那边登记域名，这等于要把每家店的域名交给他们、挂到他们的 Stripe 账户名下，由店主决定要不要。
+- 店里原来的 `WALLET`（panapay 钱包，图标 Apple Pay / Amazon Pay / Klarna / Cash App）没有动，仍然是顾客用钱包付款的入口。
