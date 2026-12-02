@@ -242,7 +242,8 @@ final class Hub_Page {
 								<small>订单 <?php echo esc_html( (string) (int) $row['order_id'] ); ?> · <?php echo esc_html( (string) $row['ref'] ); ?></small></td>
 							<td class="num"><?php echo esc_html( self::money( (string) $row['currency'], (string) $row['amount'] ) ); ?></td>
 							<td><?php echo self::created_pill( (string) $row['state'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
-								<?php if ( '' !== (string) $row['note'] ) : ?><small><?php echo esc_html( (string) $row['note'] ); ?></small><?php endif; ?></td>
+								<?php $reason = self::reason( (string) $row['state'], (string) $row['note'] ); ?>
+								<?php if ( '' !== $reason ) : ?><small><?php echo esc_html( $reason ); ?></small><?php endif; ?></td>
 							<td><?php echo self::event_pill( (string) $row['event_status'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></td>
 							<td><?php echo self::delivery_pill( (string) $row['disposition'], (string) $row['delivery_state'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></td>
 							<td class="num"><?php echo esc_html( wp_date( 'm-d H:i', (int) $row['updated_at'] ) ); ?></td>
@@ -298,6 +299,18 @@ final class Hub_Page {
 	private static function created_pill( string $state ): string {
 		$tones = array( 'creating' => 'is-wait', 'created' => '', 'unknown' => 'is-wait', 'failed' => 'is-bad' );
 		return self::pill( $tones[ $state ] ?? '', self::states()[ $state ] ?? $state );
+	}
+
+	/**
+	 * 建单备注里的原因。备注存的是「创建失败（422）」这种整句，状态点已经把前半句说了，
+	 * 这里只留括号里的原因，免得一格里同一句话出现两遍。
+	 */
+	private static function reason( string $state, string $note ): string {
+		$label = self::states()[ $state ] ?? '';
+		if ( '' !== $label && str_starts_with( $note, $label ) ) {
+			$note = (string) preg_replace( '/^（(.*)）$/u', '$1', trim( substr( $note, strlen( $label ) ) ) );
+		}
+		return trim( $note );
 	}
 
 	/** 收单方发回来的结果。还没有回调 = 顾客还没付（或者直接关了页面）。 */

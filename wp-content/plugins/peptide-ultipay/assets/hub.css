@@ -56,6 +56,9 @@ body.pchq-workspace .vcu .vcu-logs small{flex-basis:100%;margin:0;color:var(--vc
 body.pchq-workspace .vcu>.pcp-hint{margin-top:10px}
 
 @media(max-width:782px){
+	/* 手机上 WordPress 把勾选框放大到 25px：说明文字跟着对齐，字段里的勾选框也跟着放大 */
+	body.pchq-workspace .vcu .vcu-opt .pcp-hint{margin-left:33px}
+	body.pchq-workspace .vcu .pcp-field input[type=checkbox]{width:1.5625rem;min-width:1.5625rem;height:1.5625rem}
 	body.pchq-workspace .vcu .vcu-grid{grid-template-columns:minmax(0,1fr)}
 	body.pchq-workspace .vcu .vcu-ledger-head{flex-wrap:wrap}
 }
