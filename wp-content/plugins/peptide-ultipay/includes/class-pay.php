@@ -200,7 +200,8 @@ html,body{margin:0;padding:0;height:100%;overflow:hidden;overscroll-behavior:non
 .steps i{flex:none;width:17px;height:17px;border-radius:50%;background:var(--accent);color:#fff;font-style:normal;font-size:11px;font-weight:700;line-height:17px;text-align:center}
 .wbtn{flex:none;display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 13px;border-radius:9px;background:#000;color:#fff;font-size:13.5px;font-weight:600;text-decoration:none;white-space:nowrap;-webkit-tap-highlight-color:transparent}
 .wbtn:active{opacity:.85}
-.state{flex:none;display:none;padding:9px 14px;border-bottom:1px solid var(--line);font-size:13.5px;line-height:1.45}
+.state{flex:none;display:none;position:relative;padding:9px 44px 9px 14px;border-bottom:1px solid var(--line);font-size:13.5px;line-height:1.45}
+.state .x{position:absolute;top:3px;right:4px;width:36px;height:36px;border:0;background:none;color:inherit;font-size:22px;line-height:1;cursor:pointer}
 .state.show{display:block}
 .state.ok{background:#e7f6ec;color:#15603a}
 .state.warn{background:#fdf3e2;color:#7a5311}
@@ -274,9 +275,19 @@ html,body{margin:0;padding:0;height:100%;overflow:hidden;overscroll-behavior:non
 	var expired = false;  // 这一页开得太久：不再定时查，但顾客回到这一页时还会查一次
 	var timer = null;
 
-	function say(text, kind) {
+	// closable：这条提示占着框上面的地方，顾客看完可以自己关掉（只用于「付款页已在新标签页打开」那一条）。
+	function say(text, kind, closable) {
 		box.textContent = text;
 		box.className = 'state show ' + (kind || 'warn');
+		if (closable) {
+			var x = document.createElement('button');
+			x.type = 'button';
+			x.className = 'x';
+			x.setAttribute('aria-label', 'Dismiss');
+			x.textContent = '×';
+			x.addEventListener('click', function () { box.className = 'state'; });
+			box.appendChild(x);
+		}
 	}
 
 	// 「加载中」那一层：收银台的页面加载完，再给它一点时间取订单数据，然后收起。
@@ -363,7 +374,7 @@ html,body{margin:0;padding:0;height:100%;overflow:hidden;overscroll-behavior:non
 			// 不拦这次点击：链接自己在新标签页打开。这里只回报一次「他点了钱包入口」，并告诉他到了那边怎么走、付完回到这一页。
 			walletGo.addEventListener('click', function () {
 				try { fetch(cfg.opened + '&via=' + kind, { method: 'POST', keepalive: true, credentials: 'omit' }); } catch (e) {}
-				say('The payment page opened in a new tab. There, follow the same three steps — ' + walletName + ' shows under Credit or Debit Card if it is set up on this device. After you pay, come back to this tab for your receipt.', 'info');
+				say('Opened in a new tab. Same three steps there — ' + walletName + ' is under Credit or Debit Card if it is set up on this device. After you pay, come back to this tab for your receipt.', 'info', true);
 			});
 		}
 	}
