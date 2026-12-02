@@ -31,6 +31,10 @@ import urllib.request
 PHP_ERROR = re.compile(r"<b>(Fatal error|Warning|Notice|Deprecated)</b>:|There has been a critical error|Uncaught (Error|Exception)|Parse error", re.I)
 STATEMENT = re.compile(r"research (use|purposes)", re.I)
 CARD_FORM = re.compile(r"card[\s_-]?(number|no)|cardnumber|cc-number|卡号|name=[\"']?(pan|card)|<iframe", re.I)
+# 支付方用脚本渲染的收银台：HTML 只是个空壳（一个挂载点加几段脚本），里面既没有卡号框也没有 iframe。
+APP_SHELL = re.compile(r"<div[^>]+id=[\"'](root|app|__next)[\"']", re.I)
+# 支付方自己的页面挡住了自动访问（人机验证）。脚本绝不去绕过它，遇到就把这一步记为跳过。
+CHALLENGE = re.compile(r"challenge-platform|Just a moment|Enable JavaScript and cookies to continue|Attention Required", re.I)
 UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 vialcove-prod-check"
 RESULTS = []
 
@@ -60,7 +64,12 @@ def http(url, method="GET", headers=None, body=None, timeout=60):
                 except IncompleteRead as cut:
                     last = (response.status, cut.partial.decode("utf-8", "replace"), dict(response.headers))
         except urllib.error.HTTPError as error:
-            return error.code, error.read().decode("utf-8", "replace"), dict(error.headers)
+            # 错误页的正文也可能被中途掐断（2026-12-02 走到支付方的钱包页时遇到）：照样按已经收到的部分算，不让整个脚本中断。
+            try:
+                text = error.read().decode("utf-8", "replace")
+            except IncompleteRead as cut:
+                text = cut.partial.decode("utf-8", "replace")
+            return error.code, text, dict(error.headers)
         except (urllib.error.URLError, TimeoutError, OSError) as error:
             last = (0, str(error), {})
         time.sleep(1 + attempt)
@@ -233,11 +242,21 @@ def full(store, management, gateway):
         status, body, chain = follow(pay_url, limit=6)
         host = urllib.parse.urlparse(chain[-1]).netloc
         print(f"     付款页：{len(chain)} 步到 {host}，HTTP {status}，{len(body)} 字节")
+        own = urllib.parse.urlparse(store).netloc
+        if method != "cod" and len(chain) > 1 and host != own and status in (403, 503) and CHALLENGE.search(body):
+            # 2026-12-02：WALLET 跳到支付方的收银台（checkout-v2.futurepay.global），那个页面对脚本访问出人机验证（Cloudflare，HTTP 403）。
+            # 不绕过。到这里已经确认：下单成功、通道给了付款地址、付款地址把人带到了支付方的收银台。页面本身看不了，记为跳过。
+            record("SKIP", "付款页能打开", f"{host} 要求人机验证（HTTP {status}），脚本不绕过；跳转到支付方收银台这一步是通的")
+            record("SKIP", "填卡付款", "按规定不填卡、不付款")
+            return
         check("付款页能打开", status == 200 and not PHP_ERROR.search(body), f"HTTP {status} {chain[-1][:100]}")
         if method == "cod":
             check("货到付款：到了下单成功页", "order-received" in chain[-1] or "order-pay" in chain[-1], chain[-1][:100])
         else:
-            check("付款页上有刷卡框", bool(CARD_FORM.search(body)), "页面里没找到卡号输入框或收银台 iframe")
+            # 2026-12-02：主站的 Credit card 换成别的通道顶替之后，期望 pc_panapay 时排第一的变成了 WALLET，
+            # 它跳到支付方用脚本渲染的收银台。这种页面认「有挂载点、有脚本」，刷卡页照旧认卡号框或 iframe。
+            shell = bool(APP_SHELL.search(body)) and "<script" in body.lower()
+            check("付款页上有刷卡框（或是支付方用脚本渲染的收银台）", bool(CARD_FORM.search(body)) or shell, "页面里没找到卡号输入框、收银台 iframe，也不像脚本渲染的收银台")
     record("SKIP", "填卡付款", "按规定不填卡、不付款")
 
 
