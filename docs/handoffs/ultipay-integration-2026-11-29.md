@@ -381,3 +381,15 @@ document.getElementById("root") && createRoot(root).render(<StrictMode><vmt/></S
 - Stripe 文档对 iframe 的规定（Apple Pay 文档的 Web integration considerations，以及 Register domains for payment methods 的 Using an iframe）：Elements 所在的 iframe 必须和顶层页面同源，写明的唯一例外是 Safari 17+ 且 iframe 带 `allow="payment"`；顶层域名和 iframe 域名不同时，**两个域名都要登记在同一个 Stripe 账户上**。Google Pay 没有写这个例外。
 - 我们这边没有挡：付款页的 iframe 已经带 `allow="payment *"`，本站付款页和 `app.reevol.com` 都没有 `Permissions-Policy` 响应头。差的是他们那边登记域名，这等于要把每家店的域名交给他们、挂到他们的 Stripe 账户名下，由店主决定要不要。
 - 店里原来的 `WALLET`（panapay 钱包，图标 Apple Pay / Amazon Pay / Klarna / Cash App）没有动，仍然是顾客用钱包付款的入口。
+
+### 12-02 补充：对接人说「除了 PayPal 都可以，让 AI 查一下 Stripe」
+
+查了 Stripe 自己的浏览器脚本（`js.stripe.com/v3`，当天版本）。结论要说得更准：**不是通道不支持，也不是建单接口接错了，是我们的内嵌付款页把钱包挡掉了。** 上面那句「现在没有」只对内嵌页成立。
+
+- Apple Pay 的可用性检查里有一条专门的判断：当前页面和最外层页面不同源时，只有受支持的浏览器（文档写的是 Safari 17+）并且拿得到最外层域名才继续，否则记 `cross_origin_frame_and_browser_not_supported`，不显示。
+- 通过之后，向 Apple 询问时用的商户标识是 `merchant.<最外层域名>[.<stripeAccount>].stripe`。**用的是最外层网站的域名，也就是我们店铺的域名**，不是 `app.reevol.com`。域名没登记时脚本自己的提示是 `the current domain (…) is not registered for Apple Pay`。
+- 建立 Elements 会话时脚本同时上报 `referrer_host`（`app.reevol.com`）和 `top_level_referrer_host`（我们的店）。和文档那句「顶层域名与 iframe 域名不同时两个都要登记」对得上；Google Pay、Link 这类要登记域名的方式走同一套。脚本里没有专门拦 Google Pay 的 iframe 判断，但文档写明的 iframe 例外只有 Safari 17+，所以 Google Pay 在内嵌里即使登记了域名也要实测才算数。
+- 所以：收单方开了钱包的话，**直接打开他们的页面**（不内嵌）钱包应该会出现；嵌在我们店里不会出现，除非把店铺域名登记到他们的 Stripe 账户。
+- **没能实测的部分**：他们的页面直接打开时是否真的出现钱包。本机没有装 iOS 模拟器运行时，内置浏览器没有钱包，也读不到 Stripe 返回的会话配置（网络记录只列同源请求）。要一台带钱包的真手机看一眼，或请对接人发截图。
+- 登记域名这条路和店主「一店一域名、互不关联」的既定原则有冲突：几家店的域名会挂在同一个 Stripe 账户名下。另外，内嵌时 Stripe 本来就会收到最外层域名（上面的 `top_level_referrer_host`）。
+- 我们自己能做的办法：付款页上给钱包顾客一个入口，整页打开收单方结账页（不内嵌），刷卡顾客照旧内嵌。**还没做**，等店主决定。
