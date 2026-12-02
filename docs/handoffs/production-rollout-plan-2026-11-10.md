@@ -1261,7 +1261,7 @@
 - 所有者 12-03 凌晨（北京时间）在主会话发了李军店刷卡页的截图：刚进付款页就弹出「¿Pago Interrumpido? Completa tu Pedido Fácilmente」，问完原因后说「你来改」。
 - 弹窗不是我们的代码，来自 `vc-cro-phase1` 1.9.1 的 Module 7（`includes/class-vc-module7-payment-rescue.php` + `assets/js/vc-cro-module7.js`，12-01 19:37–19:55 UTC 由别人直接改在服务器上，6 家店 `mod7_enabled` 都开）。这个插件不在仓库里，也不在 vc-release 的组件里（`/srv/vialcove/store-plugins/sXXXX/vc-cro-phase1`，主站是软链）。
 - 原因：下单后它种一个 30 分钟的「有未付订单」标记（cookie + sessionStorage `vc_pending_order`），之后在任何结账类页面加载 350 ms 后、`pageshow`、每次切回标签页时查订单状态，未付就弹。它是为「从外部付款页按返回」写的，但老通道 Credit card 的付款页（`/checkout/order-pay/<id>/`，刷卡框内嵌）本身就是结账类页面，所以顾客还没输卡号弹窗就盖在刷卡框上，关掉后每次切回来再弹。主站复现：付款页带标记加载，弹窗自己出来。
-- 改动（只动 `assets/js/vc-cro-module7.js`，+53 / −3 行，补丁在 `docs/handoffs/patches/vc-cro-module7-rescue-popup-20261203.patch`）：
+- 改动（只动 `assets/js/vc-cro-module7.js`，+52 / −2 行，补丁在 `docs/handoffs/patches/vc-cro-module7-rescue-popup-20261203.patch`）：
   1. 在付款页上不弹，除非标记里的订单就是这一页的订单并且状态是 `failed`（真的付款失败）。
   2. 顾客点 ×、「Return to Checkout / Volver al Pago」或点遮罩关掉后，记 `sessionStorage.vc_rescue_dismissed = 订单号:状态`，同一订单同一状态不再弹；状态变了（例如 pending → failed）可以再弹一次。
   3. 其它不变：购物车 / 结账页上的挽回、Retry、拆单、WhatsApp 按钮、已付订单跳感谢页、PHP 一行没动。
