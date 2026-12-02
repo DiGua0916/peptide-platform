@@ -239,7 +239,7 @@
 - 顾客关掉弹层 = 放弃付款，我们当场能挽回（换支付方式 / 留在购物车）；现在跳走了就彻底失联。
 - `payer` 参数有可能预填付款人信息，省掉顾客重填姓名和邮编。
 
-**不变的**：钱和订单状态仍然以服务端回调为准，`postMessage` 只能用来改页面，绝不能拿来标已付款。`skipAuth` 被 blocked，说明「登录/访客」那一屏不是 SDK 能关的，得他们后台改（token 里 `signupRequired: true`）。
+**不变的**：钱和订单状态仍然以服务端回调为准，`postMessage` 只能用来改页面，绝不能拿来标已付款。`skipAuth` 被 blocked，说明「登录/访客」那一行不是我们能关的，得他们改。（2026-12-02 复核 bundle 0.0.602：登录卡片 `fht()` 只在没有 `auth` 对象时才直接进访客表单，而没有 `auth` 只发生在 `skipAuth` / `skipAuthProvider`；`canPayAsGuest` 写死为 true。token 里的 `signupRequired: true` / `loginMode: "disabled"` / `guestPortal: true` 这三个名字在收银台脚本里一次都没出现，页面不读它们。）
 
 ### 要问对接人的
 
@@ -247,7 +247,7 @@
 2. `type` 有哪些取值？除了弹层，支不支持 inline 直接嵌在页面里。
 3. SDK 是怎么告诉收银台它在内嵌模式的？URL 上加 `type=modal` 不生效。
 4. `payer` 能不能预填付款人姓名 / 地址 / 邮编。
-5. `signupRequired` 能不能关掉。
+5. 「Sign in / continue as a guest」那一行能不能去掉：给我们放开 `skipAuth`（现在是 blocked），或者让独立收银台页直接进访客模式。
 6. 内嵌模式下 `confirm` 消息的 payload 有哪些字段，能不能拿到 Checkout ID 用来对单。
 7. 把《Ultipay 独立站接入指南》给我们一份。
 8. 顺带：Apple Pay / Google Pay 能不能开。
@@ -318,7 +318,7 @@ document.getElementById("root") && createRoot(root).render(<StrictMode><vmt/></S
 
 做不到（必须他们改）：
 
-- `signupRequired: true` 那一屏（Sign in / continue as a guest）关不掉——`skipAuth` 在他们的参数表里是 `blocked`，token 里也写死了。
+- Sign in / continue as a guest 那一行去不掉——页面只在 `skipAuth` 时不显示它，而 `skipAuth` 在他们的参数表里是 `blocked`，独立页也没地方传；token 里的 `loginMode: "disabled"` 页面根本不读。顾客最少要做的是：点 continue as a guest → 填姓名和邮箱。
 - 预填付款人姓名 / 邮箱。我们建单时传了 `firstname` / `lastname` / `email`，他们把它塞进了「Company Name」，付款人那一屏还是空的，顾客要重填一遍。
   **2026-12-01 在 bundle 里查到了确切原因**：那一屏的默认值来自 `payerPrefill = ynt(sdkOptions.payer)`，只接受 `{ email, firstName, lastName }` 三个字段，而且**只能从 SDK 的 `sdkOptions` 传**。独立页的入口 `vmt()` 只读地址栏的 `t`，把 `{ token, datadogConfig }` 交给 `hmt`，**根本不传 sdkOptions**，所以这一屏在独立页上永远是空的——地址栏加 `&payer=…` 没用（`s6` 那张参数表里 `payer: "allowed"` 是 SDK 选项名，不是 URL 参数，那行 `Object.keys(s6).filter(...)` 的结果在代码里直接丢掉了）。独立页真正会读的地址栏参数只有 `t`、`debug`、`_ft_*`（功能开关）和 Zyla 回跳那几个。所以这条不是配置问题，**只有两条路：他们给 SDK，或者他们把付款人信息写进 token**。
 - `confirm` / `close` 的 postMessage 收不到（没 SDK），所以「顾客关掉弹层 = 放弃」这个即时信号拿不到，只能靠轮询和 iframe 加载与否推断。
