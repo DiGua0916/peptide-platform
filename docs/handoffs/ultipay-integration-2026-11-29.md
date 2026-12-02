@@ -439,3 +439,27 @@ document.getElementById("root") && createRoot(root).render(<StrictMode><vmt/></S
 - **Datadog RUM + 会话回放是开着的，而且是 100%**：`sessionSampleRate:100`、`sessionReplaySampleRate:100`、`trackUserInteractions:true`，`defaultPrivacyLevel:"mask-user-input"`（输入框里打的字打码，页面上显示的文字照录）、`enablePrivacyForActionName:true`，上报前把页面地址和来源地址过一遍 `gE()`。卡表单在 Stripe 自己的跨域 iframe 里，回放录不到。
 - **Mixpanel 在这一版里是空壳**：`vendor` 里带着库，但 `kfe()` 返回的是 `{track:()=>{},identify:e=>{},…}`，所有统计调用什么都不做。`hubspot` 只是数据模型里的字段名。没有 Google Analytics、Facebook 像素、TikTok、Hotjar、FullStory、LogRocket、Segment、Sentry、Intercom、Clarity、PostHog。
 - 只能说明当天这一版：他们两天里从 0.0.602 发到了 0.0.605，随时会变；他们服务器拿到数据之后怎么用，从外面看不到。老通道（`valewood-llc.com`）的页面没有查过。
+
+## 付款页版面改成「框固定占满屏幕」（2026-12-02 晚，0.2.7，还没发布）
+
+店主发来一段 iPhone 录屏（李军店订单 12054，84 秒），说「iframe 设置为 top，看看能不能解决这个下拉的问题」。把录屏按帧拆开看到的：
+
+- **75–77 秒，下拉刷新。** 顾客往回滚到页面最上面，再往下拉，Safari 的「下拉刷新」把整页重载，访客信息、卡表单全没了，回到第一步。这就是「下拉的问题」。
+- **14 秒起，自动放大。** 点进访客表单的输入框，iOS 把整页放大（他们的输入框字号小于 16px），之后一直是放大的，右边一截被切掉。
+- 42–66 秒：点开 Credit or Debit Card 后「Loading payment form…」转了二十多秒才出卡表单。这是收单方 / Stripe 那一侧的加载，不是我们的页面；录屏像是在国内网络下测的，美国顾客不一定这么慢，没法从我们这边证实。
+- 66 秒：Stripe 卡表单里只有「银行卡」「银行」两个页签，没有 Apple Pay。和前面查到的一致：内嵌下钱包不出现。
+
+改法（`includes/class-pay.php`，README「本站付款页」有说明）：
+
+- 整页不再滚动。框固定在屏幕上，顶着店名条和三步提示占满剩下的地方，顾客只在框里滚；`html, body { overflow:hidden; overscroll-behavior:none }` 关掉下拉刷新。
+- 只对 iOS 在 viewport 上加 `maximum-scale=1`，挡住点输入框时的自动放大（顾客自己双指放大不受影响）；另加 `interactive-widget=resizes-content`，安卓上键盘弹出时框会跟着缩。
+- 三步提示压成一条；钱包入口改成这一条右边的黑色小按钮；点了之后的提示可以关掉；原来页面底部的说明收进店名条右边的「Trouble paying?」。
+- 框和屏幕一样大之后，收单方页面里按「正中间」摆的东西（比如 3DS 验证弹层）不会再落到屏幕外面。
+
+沙盒验过的（`77eaf91f`，Chromium 模拟 393×760 手机和 1280×800 电脑，框里放的是主站 $1 测试单在收单方的真实页面，只看不付）：页面本身滚不动、只有框里在滚；往上滚过头页面不动、不重载；求助面板、钱包按钮、提示条的关闭都正常；电脑宽度下收单方页面是它自己的两栏排法；钱包开关关掉时没有那颗按钮。脚本另在模拟环境里跑过：iPhone / iPad 加 `maximum-scale=1`，Mac 和安卓不加。
+
+**这台机器验不了的，要店主的 iPhone 确认**：下拉刷新是不是真的被挡住（靠的是 iOS 16 起才有的 `overscroll-behavior`）；键盘弹出时输入框是不是都看得见；自动放大是不是没有了。万一新版面在真机上有问题，退路是总后台取消「收银台嵌在本站付款页里」（顾客直接跳收单方页面），或者回滚这一次发布。
+
+过程里的一个插曲：共用的代码目录在 15:43 UTC 被另一个会话切到了 `claude/store-inbox`，这次的两个提交（`b5d3c639`、`77eaf91f`）因此落在那条分支上。没有动对方的分支和未提交文件；把本地 `codex/checkout-acceptance-20261105` 快进到 `77eaf91f`，之后在一份单独的 worktree 里提交和推送。
+
+**发布前要知道**：`origin/codex/checkout-acceptance-20261105` 上还有一个别的会话做的、没上线的改动 `ee2c137d`（peptide-core 0.34.27：从付款通道按返回不再丢资料、点付款有没填的会滚过去）。发布工具发的是分支最新一次提交，所以这次发布会把它一起带上线。
