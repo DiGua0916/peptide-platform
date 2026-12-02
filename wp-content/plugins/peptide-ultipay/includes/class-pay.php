@@ -152,7 +152,14 @@ html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font:16px/1.5
 .steps i{flex:none;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-style:normal;font-size:12px;font-weight:700;line-height:22px;text-align:center}
 .steps small{display:block;color:var(--muted);font-size:13px}
 .steps .narrow{display:none}
-.frame{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:0 16px}
+.frame{position:relative;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:0 16px}
+.loading{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;align-items:center;gap:8px;padding:72px 20px 0;background:#fff;text-align:center;transition:opacity .35s ease,visibility 0s linear .35s}
+.loading.hide{opacity:0;visibility:hidden;pointer-events:none}
+.loading strong{font-size:16px}
+.loading small{color:var(--muted);font-size:13px;max-width:34ch}
+.spin{width:38px;height:38px;margin-bottom:6px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent);animation:vcspin .9s linear infinite}
+@keyframes vcspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}.loading{transition:none}}
 iframe{display:block;width:100%;height:1180px;border:0;background:#fff}
 .note{margin:14px 16px 0;color:var(--muted);font-size:13px;line-height:1.6}
 .note a{color:var(--accent)}
@@ -184,6 +191,12 @@ iframe{display:block;width:100%;height:1180px;border:0;background:#fff}
 	</ol>
 	<div id="state" class="state" role="status" aria-live="polite"></div>
 	<div class="frame">
+		<?php // 收单方的收银台第一次打开要下两兆多的脚本（他们自己说的：付过一次浏览器才有缓存），这段时间框里是空白，所以盖一层「加载中」。 ?>
+		<div id="vcload" class="loading" role="status" aria-live="polite">
+			<span class="spin" aria-hidden="true"></span>
+			<strong>Loading the secure payment form&hellip;</strong>
+			<small id="vcload-hint">This can take a few seconds the first time.</small>
+		</div>
 		<iframe id="vcpay" src="<?php echo esc_url( $checkout ); ?>" title="Secure payment form" allow="payment *" referrerpolicy="origin" loading="eager"></iframe>
 	</div>
 	<p class="note">
@@ -207,6 +220,18 @@ iframe{display:block;width:100%;height:1180px;border:0;background:#fff}
 		box.textContent = text;
 		box.className = 'state show ' + (kind || 'warn');
 	}
+
+	// 「加载中」那一层：收银台的页面加载完，再给它一点时间取订单数据，然后收起。
+	// 我们看不到框里面（别人的域名），所以再加两道保险：12 秒还没好就改口说「还在加载」，30 秒无论如何收起，不能把收银台一直盖着。
+	var loader = document.getElementById('vcload');
+	var loaderHint = document.getElementById('vcload-hint');
+	var slowTimer = setTimeout(function () { if (loaderHint) { loaderHint.textContent = 'Still loading \u2014 please keep this page open.'; } }, 12000);
+	var capTimer = setTimeout(hideLoader, 30000);
+	function hideLoader() {
+		clearTimeout(slowTimer); clearTimeout(capTimer);
+		if (loader) { loader.className = 'loading hide'; loader.setAttribute('aria-hidden', 'true'); }
+	}
+	frame.addEventListener('load', function () { setTimeout(hideLoader, 1200); });
 
 	// 顾客确实打开了收银台。只报一次，报不成也不影响付款。
 	frame.addEventListener('load', function () {
