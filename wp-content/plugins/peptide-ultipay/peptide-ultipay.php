@@ -2,7 +2,7 @@
 /**
  * Plugin Name: VialCove — Ultipay Payments
  * Description: Ultipay hosted checkout. Merchant configuration and the provider callback live only at HQ; stores keep their own WooCommerce orders.
- * Version: 0.2.2
+ * Version: 0.2.3
  * Requires at least: 6.7
  * Requires PHP: 8.1
  * Text Domain: peptide-ultipay
@@ -11,7 +11,7 @@
  * 命名空间、自己的后台页面、自己的 WooCommerce 付款方式。两个插件之间不互相调用，
  * 也不共用任何常量或选项；唯一的共同依赖是 peptide-core 的总后台连接身份
  * （\PeptideCore\Hq_Connector）和总后台的店铺名单（\PeptideHq\Sites），这两个本来就是
- * 平台级设施，不属于任何一套支付协议。
+ * 平台级设施，不属于任何一套支付协议。总后台那一页的样式也只借总后台自己的页面组件（hq-plugins.css）。
  */
 namespace VialCove\Ultipay;
 
@@ -19,7 +19,7 @@ defined( 'ABSPATH' ) || exit;
 
 define( 'VC_ULTIPAY_FILE', __FILE__ );
 define( 'VC_ULTIPAY_DIR', __DIR__ );
-define( 'VC_ULTIPAY_VERSION', '0.2.2' );
+define( 'VC_ULTIPAY_VERSION', '0.2.3' );
 
 spl_autoload_register( static function ( $class ) {
 	$prefix = __NAMESPACE__ . '\\';

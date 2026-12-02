@@ -2,6 +2,7 @@
 /**
  * 总后台 → Ultipay 收款。只有管理员能看。
  * 商户配置、授权店铺、回调地址、以及每笔付款和收单方的往来记录都在这一页。
+ * 页面骨架用总后台自己的组件（hq-plugins.css 里的 pcp-*），和总后台其它页面长得一样。
  */
 namespace VialCove\Ultipay;
 
@@ -14,12 +15,35 @@ final class Hub_Page {
 
 	public static function register_hooks(): void {
 		add_action( 'admin_menu', array( self::class, 'menu' ), 21 );
+		// 1001：排在总后台自己注册样式（1000）之后，和总后台其它页面的做法一样。
+		add_action( 'admin_enqueue_scripts', array( self::class, 'assets' ), 1001 );
 		add_action( 'admin_post_vc_ultipay_save', array( self::class, 'save' ) );
 		add_action( 'admin_post_vc_ultipay_retry', array( self::class, 'retry' ) );
 	}
 
 	public static function menu(): void {
 		add_submenu_page( 'pchq', 'Ultipay 收款', 'Ultipay 收款', self::CAP, self::SLUG, array( self::class, 'render' ) );
+	}
+
+	/**
+	 * 这一页的骨架用总后台自己的页面组件（卡片、状态点、表格，在 hq-plugins.css 里），所以长得和
+	 * 「邮件中心」这些页面一样；本插件只补一小份这一页特有的样式。
+	 */
+	public static function assets(): void {
+		$page = isset( $_GET['page'] ) && is_string( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( self::SLUG !== $page ) { return; }
+		$deps = array();
+		if ( defined( 'PEPTIDE_HQ_FILE' ) && defined( 'PEPTIDE_HQ_DIR' ) && defined( 'PEPTIDE_HQ_VERSION' ) ) {
+			$base = wp_style_is( 'peptide-hq-workspace', 'registered' ) ? array( 'peptide-hq-workspace' ) : array();
+			foreach ( array( 'peptide-hq-admin' => 'hq-admin.css', 'pchq-plugins' => 'hq-plugins.css' ) as $handle => $name ) {
+				$file = PEPTIDE_HQ_DIR . '/assets/' . $name;
+				if ( ! is_file( $file ) ) { continue; }
+				wp_enqueue_style( $handle, plugins_url( 'assets/' . $name, PEPTIDE_HQ_FILE ), 'pchq-plugins' === $handle ? $base : array(), PEPTIDE_HQ_VERSION . '.' . (int) filemtime( $file ) );
+				$deps[] = $handle;
+			}
+		}
+		$file = VC_ULTIPAY_DIR . '/assets/hub.css';
+		wp_enqueue_style( 'vc-ultipay-hub', plugins_url( 'assets/hub.css', VC_ULTIPAY_FILE ), $deps, VC_ULTIPAY_VERSION . '.' . ( is_file( $file ) ? (int) filemtime( $file ) : 0 ) );
 	}
 
 	private static function url( array $args = array() ): string {
@@ -88,9 +112,6 @@ final class Hub_Page {
 		$key = 'vc_ultipay_notice_' . get_current_user_id();
 		$notice = get_transient( $key );
 		delete_transient( $key );
-		if ( is_array( $notice ) && is_string( $notice['message'] ?? null ) ) {
-			echo '<div class="notice notice-' . ( 'success' === ( $notice['type'] ?? '' ) ? 'success' : 'error' ) . '"><p>' . esc_html( $notice['message'] ) . '</p></div>';
-		}
 		$error = false;
 		try { $raw = Settings::raw(); } catch ( \Throwable $e ) { $raw = Settings::defaults(); $raw['revision'] = 0; $error = true; }
 		$sites = \PeptideHq\Sites::all();
@@ -102,114 +123,204 @@ final class Hub_Page {
 		try {
 			if ( Hub_Store::installed() ) { $ledger = Hub_Store::ledger( 0, 50 ); $summary = Hub_Store::summary(); }
 		} catch ( \Throwable $e ) { $ledger = array(); }
-		$detail = isset( $_GET['ref'] ) && is_string( $_GET['ref'] ) ? sanitize_text_field( wp_unslash( $_GET['ref'] ) ) : '';
-		?>
-		<div class="wrap">
-			<h1>Ultipay 收款</h1>
-			<p class="description">和另一套支付（Panapay）完全分开：自己的配置、自己的记录、自己的回调入口。商户参数只保存在总后台，店铺拿不到。</p>
-			<?php if ( $error ) : ?><p role="alert"><strong>读不出已保存的配置。</strong>请先检查服务器，不要重复填写。</p><?php endif; ?>
-			<?php if ( ! Hub_Store::installed() ) : ?><p role="alert"><strong>数据表还没建好。</strong>刷新一次这个页面；如果仍然这样，请检查数据库权限。</p><?php endif; ?>
+		$detail = isset( $_GET['ref'] ) && is_string( $_GET['ref'] ) ? sanitize_text_field( wp_unslash( $_GET['ref'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 
-			<h2>商户配置</h2>
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+		$names = array();
+		foreach ( $sites as $site ) { $names[ (int) $site['id'] ] = '' !== (string) $site['name'] ? (string) $site['name'] : '店铺 #' . (int) $site['id']; }
+		$enabled = Settings::flag( $raw['enabled'] );
+		$testing = Settings::flag( $raw['test_mode'] );
+		$all = Settings::flag( $raw['all_sites'] );
+		$chosen = $all ? count( $names ) : count( array_intersect( $authorized, array_keys( $names ) ) );
+		if ( ! $enabled ) { $status = self::pill( '', '已关闭' ); }
+		elseif ( $testing ) { $status = self::pill( 'is-wait', '测试商户' ); }
+		else { $status = self::pill( 'is-ok', '收款中 · ' . $chosen . ' 家店' ); }
+		?>
+		<div class="wrap pchq pcp vcu">
+			<header class="pcp-head">
+				<div><h1>Ultipay 收款</h1>
+					<p>顾客在收单方的收银台刷卡；订单有没有付款，只认收单方发回总后台的回调。商户参数只保存在这里，店铺拿不到。</p></div>
+				<dl class="pcp-stats">
+					<?php if ( ! $summary['currencies'] ) : ?><div><dt>已确认</dt><dd>0</dd></div><?php endif; ?>
+					<?php foreach ( $summary['currencies'] as $row ) : ?>
+						<div><dt>已确认 · <?php echo esc_html( (string) (int) $row['count'] ); ?> 笔</dt><dd><?php echo esc_html( self::money( (string) $row['currency'], (string) $row['amount'] ) ); ?></dd></div>
+					<?php endforeach; ?>
+					<div><dt>待回写</dt><dd><?php echo esc_html( (string) (int) $summary['pending'] ); ?></dd></div>
+					<div><dt>需核对</dt><dd><?php echo esc_html( (string) (int) $summary['review'] ); ?></dd></div>
+				</dl>
+			</header>
+
+			<?php if ( is_array( $notice ) && is_string( $notice['message'] ?? null ) ) : ?>
+				<div class="pcp-flash <?php echo 'success' === ( $notice['type'] ?? '' ) ? 'is-ok' : 'is-bad'; ?>" role="status"><?php echo esc_html( $notice['message'] ); ?></div>
+			<?php endif; ?>
+			<?php if ( $error ) : ?><div class="pcp-flash is-bad" role="alert">读不出已保存的配置。请先检查服务器，不要重复填写。</div><?php endif; ?>
+			<?php if ( ! Hub_Store::installed() ) : ?><div class="pcp-flash is-bad" role="alert">数据表还没建好。刷新一次这个页面；还是这样的话，请检查数据库权限。</div><?php endif; ?>
+
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="vcu-form">
 				<input type="hidden" name="action" value="vc_ultipay_save">
 				<input type="hidden" name="revision" value="<?php echo esc_attr( (string) (int) $raw['revision'] ); ?>">
 				<?php wp_nonce_field( 'vc_ultipay_save' ); ?>
-				<table class="form-table" role="presentation">
-					<tr><th scope="row"><label for="vcu-title">买家看到的付款名称</label></th>
-						<td><input id="vcu-title" name="title" type="text" class="regular-text" maxlength="120" value="<?php echo esc_attr( (string) $raw['title'] ); ?>"></td></tr>
-					<tr><th scope="row"><label for="vcu-description">付款说明</label></th>
-						<td><textarea id="vcu-description" name="description" rows="2" class="large-text" maxlength="1000"><?php echo esc_textarea( (string) $raw['description'] ); ?></textarea></td></tr>
-					<tr><th scope="row"><label for="vcu-gateway">网关地址</label></th>
-						<td><input id="vcu-gateway" name="gateway" type="text" class="regular-text" maxlength="255" placeholder="https://api-ckt.ultipay365.com" value="<?php echo esc_attr( (string) $raw['gateway'] ); ?>">
-						<p class="description"><strong>接口地址，不是门户地址。</strong>门户是 ckt.ultipay365.com，接口在 api-ckt.ultipay365.com。这个域名还要加进总后台 wp-config 的 WP_ACCESSIBLE_HOSTS，否则请求发不出去。</p></td></tr>
-					<tr><th scope="row"><label for="vcu-merchant">商户号</label></th>
-						<td><input id="vcu-merchant" name="merchant_id" type="text" class="regular-text" maxlength="128" placeholder="MCH-…" value="<?php echo esc_attr( (string) $raw['merchant_id'] ); ?>"></td></tr>
-					<tr><th scope="row"><label for="vcu-hosts">可信收银台域名</label></th>
-						<td><textarea id="vcu-hosts" name="payment_hosts" rows="3" class="large-text" maxlength="8192"><?php echo esc_textarea( $hosts ); ?></textarea>
-						<p class="description">每行一个精确域名，不支持通配符；网关域名自动纳入。实测收银台在 <code>link.reevol.com</code>，这一条必须加上，否则建单成功但付款会话会被判为未确认。</p></td></tr>
-					<tr><th scope="row"><label for="vcu-key">平台公钥（验回调签名）</label></th>
-						<td><textarea id="vcu-key" name="platform_key" rows="2" class="large-text" maxlength="4096" placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…"><?php echo esc_textarea( (string) $raw['platform_key'] ); ?></textarea>
-						<p class="description">从收单方门户「我的商户 → Ed25519 签名」复制单行 ssh-ed25519，或粘贴 PEM。这是公钥，不是密钥。<strong>留空表示回调按明文 JSON 接收。</strong>只有在收单方那边已经保存了商户公钥、回调确实变成 {data, sign} 之后再填这里——顺序反了会收不到回调。</td></tr>
-					<tr><th scope="row">支付回调地址</th>
-						<td><?php if ( '' !== $notify ) : ?>
-							<input type="text" class="large-text code" readonly onclick="this.select()" value="<?php echo esc_attr( $notify ); ?>">
-							<p class="description">把这整条地址（含 <code>t=</code> 参数）填进收单方后台的「支付回调」。地址里的 token 是来源凭证，不要外发、不要去掉参数。</p>
-							<label><input type="checkbox" name="notify_token_reset" value="yes"> 重新生成 token（旧地址立即失效，必须同步更新收单方后台）</label>
-						<?php else : ?><p class="description">保存后自动生成。</p><?php endif; ?></td></tr>
-					<tr><th scope="row">收款</th>
-						<td><label><input type="checkbox" name="enabled" value="yes" <?php checked( Settings::flag( $raw['enabled'] ) ); ?>> 开启 Ultipay 收款</label>
-							<p class="description">新建时默认关闭。核对参数、选好店铺、关掉「测试商户」之后再开。</p>
-							<label><input type="checkbox" name="test_mode" value="yes" <?php checked( Settings::flag( $raw['test_mode'] ) ); ?>> 测试商户</label>
-							<p class="description">只在使用收单方提供的测试商户时勾选。这个开关不会切换收单方环境、也不会模拟付款；正式环境不能开着它收款。</p>
-							<label><input type="checkbox" name="embed" value="yes" <?php checked( Settings::flag( $raw['embed'] ) ); ?>> 收银台嵌在本站付款页里（不跳站）</label>
-							<p class="description">开着：顾客留在本店域名的付款页上，收银台在页面里的框内；付款成功后本站自动跳到收款成功页，并且订单上会记一条「顾客已经打开收银台」。<strong>关掉：</strong>退回原来的直接跳到收单方页面。改完 60 秒内生效，不用发版。</p></td></tr>
-					<tr><th scope="row">授权店铺</th>
-						<td><label><input type="checkbox" name="all_sites" value="yes" <?php checked( Settings::flag( $raw['all_sites'] ) ); ?>> 全部已接入店铺</label>
-							<p class="description">只在主站跑的时候，<strong>不要</strong>勾这个，下面单独选。</p>
-							<?php foreach ( $sites as $site ) : ?>
-								<label style="display:block"><input type="checkbox" name="sites[]" value="<?php echo esc_attr( (string) $site['id'] ); ?>" <?php checked( in_array( (int) $site['id'], $authorized, true ) ); ?>>
-								<?php echo esc_html( ( '' !== (string) $site['name'] ? $site['name'] : '店铺 #' . $site['id'] ) . ' — ' . \PeptideHq\Site_Urls::public_url( $site ) ); ?></label>
-							<?php endforeach; ?>
-							<?php if ( ! $sites ) : ?><p class="description">暂无已接入店铺。</p><?php endif; ?></td></tr>
-				</table>
-				<?php submit_button( '保存配置' ); ?>
+
+				<section class="pcp-card">
+					<div class="pcp-card__head"><h2>收款</h2><?php echo $status; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- pill() 已转义 ?></div>
+					<div class="vcu-opts">
+						<div class="vcu-opt"><label class="pcp-check"><input type="checkbox" name="enabled" value="yes" <?php checked( $enabled ); ?>> 开启收款</label>
+							<p class="pcp-hint">关着的时候，授权店铺的结账页不显示这个付款方式。</p></div>
+						<div class="vcu-opt"><label class="pcp-check"><input type="checkbox" name="embed" value="yes" <?php checked( Settings::flag( $raw['embed'] ) ); ?>> 收银台嵌在本站付款页里</label>
+							<p class="pcp-hint">顾客留在店铺域名上付款，付完自动回到收款成功页，订单上会记一条「顾客已经打开收银台」。取消勾选，就是下单后直接跳到收单方页面。保存后 1 分钟内生效。</p></div>
+						<div class="vcu-opt"><label class="pcp-check"><input type="checkbox" name="test_mode" value="yes" <?php checked( $testing ); ?>> 测试商户</label>
+							<p class="pcp-hint">只在使用收单方给的测试商户时勾选。它不会模拟付款；正式环境勾着它收不了款。</p></div>
+					</div>
+				</section>
+
+				<section class="pcp-card">
+					<div class="pcp-card__head"><h2>结账页上显示的</h2></div>
+					<div class="vcu-grid">
+						<label class="pcp-field"><span>付款方式名称</span>
+							<input name="title" type="text" maxlength="120" value="<?php echo esc_attr( (string) $raw['title'] ); ?>"></label>
+						<label class="pcp-field is-wide"><span>付款说明</span>
+							<textarea name="description" rows="2" maxlength="1000"><?php echo esc_textarea( (string) $raw['description'] ); ?></textarea></label>
+					</div>
+				</section>
+
+				<section class="pcp-card">
+					<div class="pcp-card__head"><h2>授权店铺</h2><span class="pcp-hint"><?php echo esc_html( $all ? '全部 ' . count( $names ) . ' 家' : '已选 ' . $chosen . ' / ' . count( $names ) . ' 家' ); ?></span></div>
+					<div class="vcu-opt"><label class="pcp-check"><input type="checkbox" name="all_sites" value="yes" <?php checked( $all ); ?>> 全部已接入店铺</label>
+						<p class="pcp-hint">只在个别店铺跑的时候不要勾这个，在下面单独选。</p></div>
+					<?php if ( $sites ) : ?>
+						<ul class="vcu-sites">
+						<?php foreach ( $sites as $site ) : ?>
+							<li><label><input type="checkbox" name="sites[]" value="<?php echo esc_attr( (string) (int) $site['id'] ); ?>" <?php checked( in_array( (int) $site['id'], $authorized, true ) ); ?>>
+								<span><strong><?php echo esc_html( $names[ (int) $site['id'] ] ); ?></strong><small><?php echo esc_html( (string) preg_replace( '#^https?://#', '', \PeptideHq\Site_Urls::public_url( $site ) ) ); ?></small></span></label></li>
+						<?php endforeach; ?>
+						</ul>
+					<?php else : ?><p class="pcp-hint">暂无已接入店铺。</p><?php endif; ?>
+				</section>
+
+				<section class="pcp-card">
+					<div class="pcp-card__head"><h2>商户参数</h2><span class="pcp-hint">只保存在总后台</span></div>
+					<div class="vcu-grid">
+						<label class="pcp-field"><span>网关地址</span>
+							<input name="gateway" type="text" maxlength="255" placeholder="https://api-ckt.ultipay365.com" spellcheck="false" value="<?php echo esc_attr( (string) $raw['gateway'] ); ?>">
+							<small class="pcp-hint">填接口地址（api-ckt.ultipay365.com），不是门户地址。这个域名还要在总后台 wp-config 的 WP_ACCESSIBLE_HOSTS 里。</small></label>
+						<label class="pcp-field"><span>商户号</span>
+							<input name="merchant_id" type="text" maxlength="128" placeholder="MCH-…" spellcheck="false" value="<?php echo esc_attr( (string) $raw['merchant_id'] ); ?>"></label>
+						<label class="pcp-field is-wide"><span>可信收银台域名</span>
+							<textarea name="payment_hosts" rows="3" maxlength="8192" spellcheck="false"><?php echo esc_textarea( $hosts ); ?></textarea>
+							<small class="pcp-hint">每行一个域名，不支持通配符；网关域名自动算在内。收银台实际在 <code>link.reevol.com</code>，这一条必须有，否则建单成功也会被判成「未确认」。</small></label>
+						<label class="pcp-field is-wide"><span>平台公钥（验回调签名）</span>
+							<textarea name="platform_key" rows="2" maxlength="4096" placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…" spellcheck="false"><?php echo esc_textarea( (string) $raw['platform_key'] ); ?></textarea>
+							<small class="pcp-hint">从收单方门户「我的商户 → Ed25519 签名」复制，是公钥不是密钥。留空 = 回调按明文接收。要等收单方那边先保存了商户公钥、回调变成 {data, sign} 之后再填；顺序反了会收不到回调。</small></label>
+						<div class="pcp-field is-wide"><span>支付回调地址</span>
+							<?php if ( '' !== $notify ) : ?>
+								<div class="vcu-copy"><input type="text" readonly value="<?php echo esc_attr( $notify ); ?>" aria-label="支付回调地址"><button type="button" class="button pcp-btn-quiet" data-vcu-copy>复制</button></div>
+								<small class="pcp-hint">整条填进收单方后台的「支付回调」。地址里的 token 是凭证，不要外发、不要去掉参数。</small>
+								<label class="pcp-check"><input type="checkbox" name="notify_token_reset" value="yes"> 重新生成（旧地址立即失效，要同步改收单方后台）</label>
+							<?php else : ?><small class="pcp-hint">保存后自动生成。</small><?php endif; ?></div>
+					</div>
+				</section>
+
+				<p class="vcu-save"><button type="submit" class="button button-primary">保存</button><span class="pcp-hint">授权店铺会在 1 分钟内取到新配置。</span></p>
 			</form>
 
-			<h2>交易记录</h2>
-			<p class="description">收单方确认和店铺回写分别记录。回写失败会保留记录重试，不会重新扣款。金额按创建付款时的订单金额，实际结算以收单方账单为准。
-				已确认
-				<?php if ( ! $summary['currencies'] ) : ?><strong>暂无</strong><?php endif; ?>
-				<?php foreach ( $summary['currencies'] as $row ) : ?>
-					<strong><?php echo esc_html( (string) $row['currency'] . ' ' . (string) $row['amount'] ); ?></strong>（<?php echo esc_html( (string) (int) $row['count'] ); ?> 笔）
-				<?php endforeach; ?>
-				· 待回写 <strong><?php echo esc_html( (string) $summary['pending'] ); ?></strong>
-				· 需核对 <strong><?php echo esc_html( (string) $summary['review'] ); ?></strong>
-			</p>
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-bottom:12px">
-				<input type="hidden" name="action" value="vc_ultipay_retry"><?php wp_nonce_field( 'vc_ultipay_retry' ); ?>
-				<button type="submit" class="button">重试待回写结果</button>
-			</form>
-			<table class="widefat striped">
-				<thead><tr><th>店铺 / 订单</th><th>商户订单号</th><th>金额</th><th>建单</th><th>收单方结果</th><th>店铺回写</th><th>时间（UTC）</th><th></th></tr></thead>
-				<tbody>
-				<?php if ( ! $ledger ) : ?><tr><td colspan="8">还没有付款记录。配置好并授权店铺后，新的付款会出现在这里。</td></tr><?php endif; ?>
-				<?php foreach ( $ledger as $row ) : ?>
-					<tr>
-						<td>#<?php echo esc_html( (string) (int) $row['site_id'] . ' / ' . (int) $row['order_id'] ); ?></td>
-						<td><code><?php echo esc_html( (string) $row['ref'] ); ?></code></td>
-						<td><?php echo esc_html( (string) $row['currency'] . ' ' . (string) $row['amount'] ); ?></td>
-						<td><?php echo esc_html( self::states()[ (string) $row['state'] ] ?? (string) $row['state'] ); ?>
-							<?php if ( '' !== (string) $row['note'] ) : ?><br><span class="description"><?php echo esc_html( (string) $row['note'] ); ?></span><?php endif; ?></td>
-						<td><?php echo esc_html( '' !== (string) $row['event_status'] ? (string) $row['event_status'] : '—' ); ?></td>
-						<td><?php echo esc_html( self::dispositions()[ (string) $row['disposition'] ] ?? ( '' !== (string) $row['delivery_state'] ? (string) $row['delivery_state'] : '—' ) ); ?></td>
-						<td><?php echo esc_html( gmdate( 'm-d H:i', (int) $row['updated_at'] ) ); ?></td>
-						<td><a href="<?php echo esc_url( self::url( array( 'ref' => (string) $row['ref'] ) ) ); ?>">往来记录</a></td>
-					</tr>
-					<?php if ( $detail === (string) $row['ref'] ) : ?>
-						<tr><td colspan="8">
-							<?php $logs = Hub_Store::logs( $detail ); ?>
-							<?php if ( ! $logs ) : ?><p>这笔付款还没有往来记录。</p><?php endif; ?>
-							<?php foreach ( $logs as $log ) : ?>
-								<p style="margin:2px 0"><code><?php echo esc_html( gmdate( 'm-d H:i:s', (int) $log['created_at'] ) ); ?></code>
-								<strong><?php echo esc_html( (string) $log['kind'] ); ?></strong>
-								<?php echo esc_html( (string) $log['result'] ); ?>
-								<span class="description"><?php echo esc_html( (string) $log['body'] ); ?></span></p>
-							<?php endforeach; ?>
-						</td></tr>
-					<?php endif; ?>
-				<?php endforeach; ?>
-				</tbody>
-			</table>
+			<div class="vcu-ledger-head">
+				<h2 class="pcp-section">交易记录 <span><?php echo esc_html( (string) count( $ledger ) ); ?></span></h2>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="pcp-inline">
+					<input type="hidden" name="action" value="vc_ultipay_retry"><?php wp_nonce_field( 'vc_ultipay_retry' ); ?>
+					<button type="submit" class="button pcp-btn-quiet">重试待回写</button>
+				</form>
+			</div>
+			<?php if ( ! $ledger ) : ?>
+				<section class="pcp-card pcp-empty"><strong>还没有付款记录</strong><p>授权店铺有顾客用这个方式下单后，会出现在这里。</p></section>
+			<?php else : ?>
+				<section class="pcp-card pcp-access"><div class="pcp-scroll"><table class="pcp-matrix vcu-ledger">
+					<thead><tr><th scope="col">店铺 / 订单</th><th scope="col">金额</th><th scope="col">收银台</th><th scope="col">收单方</th><th scope="col">店铺订单</th><th scope="col">更新时间</th><th scope="col"><span class="screen-reader-text">往来记录</span></th></tr></thead>
+					<tbody>
+					<?php foreach ( $ledger as $row ) : ?>
+						<?php $open = $detail === (string) $row['ref']; ?>
+						<tr<?php echo $open ? ' class="is-open"' : ''; ?>>
+							<td><strong><?php echo esc_html( $names[ (int) $row['site_id'] ] ?? '店铺 #' . (int) $row['site_id'] ); ?></strong>
+								<small>订单 <?php echo esc_html( (string) (int) $row['order_id'] ); ?> · <?php echo esc_html( (string) $row['ref'] ); ?></small></td>
+							<td class="num"><?php echo esc_html( self::money( (string) $row['currency'], (string) $row['amount'] ) ); ?></td>
+							<td><?php echo self::created_pill( (string) $row['state'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+								<?php if ( '' !== (string) $row['note'] ) : ?><small><?php echo esc_html( (string) $row['note'] ); ?></small><?php endif; ?></td>
+							<td><?php echo self::event_pill( (string) $row['event_status'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></td>
+							<td><?php echo self::delivery_pill( (string) $row['disposition'], (string) $row['delivery_state'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></td>
+							<td class="num"><?php echo esc_html( wp_date( 'm-d H:i', (int) $row['updated_at'] ) ); ?></td>
+							<td><a class="pcp-link" href="<?php echo esc_url( $open ? self::url() : self::url( array( 'ref' => (string) $row['ref'] ) ) ); ?>"><?php echo $open ? '收起' : '往来记录'; ?></a></td>
+						</tr>
+						<?php if ( $open ) : ?>
+							<tr class="vcu-detail"><td colspan="7">
+								<?php $logs = Hub_Store::logs( $detail ); ?>
+								<?php if ( ! $logs ) : ?><p class="pcp-hint">这笔付款还没有往来记录。</p><?php else : ?>
+									<ul class="vcu-logs">
+									<?php foreach ( $logs as $log ) : ?>
+										<li><time><?php echo esc_html( wp_date( 'm-d H:i:s', (int) $log['created_at'] ) ); ?></time>
+											<strong><?php echo esc_html( (string) $log['kind'] ); ?></strong>
+											<span><?php echo esc_html( (string) $log['result'] ); ?></span>
+											<?php if ( '' !== (string) $log['body'] ) : ?><small><?php echo esc_html( (string) $log['body'] ); ?></small><?php endif; ?></li>
+									<?php endforeach; ?>
+									</ul>
+								<?php endif; ?>
+							</td></tr>
+						<?php endif; ?>
+					<?php endforeach; ?>
+					</tbody>
+				</table></div></section>
+				<p class="pcp-hint">金额是建单时的订单金额，实际结算以收单方账单为准。回写失败会保留记录重试，不会重复扣款。</p>
+			<?php endif; ?>
 		</div>
+		<script>
+		document.addEventListener( 'click', function ( event ) {
+			var button = event.target.closest ? event.target.closest( '[data-vcu-copy]' ) : null;
+			if ( ! button ) { return; }
+			var input = button.parentNode.querySelector( 'input' );
+			input.select();
+			var done = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText( input.value ) : null;
+			if ( done && done.catch ) { done.catch( function () { document.execCommand( 'copy' ); } ); } else { document.execCommand( 'copy' ); }
+			button.textContent = '已复制';
+			setTimeout( function () { button.textContent = '复制'; }, 1500 );
+		} );
+		</script>
 		<?php
+	}
+
+	/** 状态点 + 文字。两个参数都由本类给出固定值，文字仍然转义。 */
+	private static function pill( string $tone, string $text ): string {
+		$tone = in_array( $tone, array( 'is-ok', 'is-wait', 'is-bad' ), true ) ? ' ' . $tone : '';
+		return '<span class="pcp-state' . $tone . '"><i></i>' . esc_html( $text ) . '</span>';
+	}
+
+	private static function money( string $currency, string $amount ): string {
+		$value = is_numeric( $amount ) ? number_format( (float) $amount, 2, '.', ',' ) : $amount;
+		return 'USD' === $currency ? '$' . $value : trim( $currency . ' ' . $value );
+	}
+
+	private static function created_pill( string $state ): string {
+		$tones = array( 'creating' => 'is-wait', 'created' => '', 'unknown' => 'is-wait', 'failed' => 'is-bad' );
+		return self::pill( $tones[ $state ] ?? '', self::states()[ $state ] ?? $state );
+	}
+
+	/** 收单方发回来的结果。还没有回调 = 顾客还没付（或者直接关了页面）。 */
+	private static function event_pill( string $status ): string {
+		$map = array(
+			'SUCCEEDED'          => array( 'is-ok', '已付款' ),
+			'REFUNDED'           => array( 'is-bad', '已退款' ),
+			'PARTIALLY_REFUNDED' => array( 'is-wait', '部分退款' ),
+		);
+		if ( '' === $status ) { return self::pill( '', '还没付' ); }
+		return isset( $map[ $status ] ) ? self::pill( $map[ $status ][0], $map[ $status ][1] ) : self::pill( '', $status );
+	}
+
+	/** 总后台有没有把结果写回店铺的订单。 */
+	private static function delivery_pill( string $disposition, string $delivery ): string {
+		if ( 'paid' === $disposition ) { return self::pill( 'is-ok', '已标记已付款' ); }
+		if ( 'review' === $disposition || 'review' === $delivery ) { return self::pill( 'is-bad', '需人工核对' ); }
+		if ( 'pending' === $delivery ) { return self::pill( 'is-wait', '待回写' ); }
+		if ( 'delivered' === $delivery ) { return self::pill( '', '已送达' ); }
+		return '<span class="pcp-hint">—</span>';
 	}
 
 	private static function states(): array {
 		return array( 'creating' => '正在创建', 'created' => '已生成收银台', 'unknown' => '创建结果待核对', 'failed' => '创建失败' );
-	}
-
-	private static function dispositions(): array {
-		return array( 'paid' => '已标记已付款', 'review' => '需人工核对', '' => '—' );
 	}
 }

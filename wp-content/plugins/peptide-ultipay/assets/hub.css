@@ -1,0 +1,61 @@
+/*
+ * 总后台 → Ultipay 收款。
+ * 页面骨架（卡片、状态点、表格、提示条）用的是总后台自己的 pcp-* 组件（peptide-hq/assets/hq-plugins.css），
+ * 这里只补这一页特有的几处：两栏表单、店铺勾选、回调地址的复制、交易记录的单元格。
+ */
+body.pchq-workspace .vcu .vcu-form{margin:0}
+
+/* 表单：两栏，窄屏一栏 */
+body.pchq-workspace .vcu .vcu-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px;max-width:880px}
+body.pchq-workspace .vcu .vcu-grid>.is-wide{grid-column:1/-1}
+body.pchq-workspace .vcu .pcp-field input[type=text]{width:100%;min-width:0}
+body.pchq-workspace .vcu .pcp-field textarea{width:100%;min-height:36px;border:1px solid var(--vc-control);border-radius:8px;padding:8px 10px;font-size:13px;line-height:20px;font-weight:400;resize:vertical;box-shadow:none}
+body.pchq-workspace .vcu .pcp-field .pcp-hint{font-weight:400}
+body.pchq-workspace .vcu .pcp-field .pcp-check{font-weight:400;margin-top:2px}
+body.pchq-workspace .vcu .pcp-field input[type=checkbox]{width:1rem;min-width:1rem;height:1rem;min-height:0;padding:0;border-radius:4px}
+body.pchq-workspace .vcu .pcp-field code{font-size:12px}
+
+/* 开关那几行：勾选 + 一句说明 */
+body.pchq-workspace .vcu .vcu-opts{display:flex;flex-direction:column;gap:14px}
+body.pchq-workspace .vcu .vcu-opt .pcp-check{font-weight:600}
+body.pchq-workspace .vcu .vcu-opt .pcp-hint{margin:2px 0 0 24px;max-width:75ch}
+
+/* 授权店铺 */
+body.pchq-workspace .vcu .vcu-sites{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px;margin:14px 0 0;padding:0;list-style:none}
+body.pchq-workspace .vcu .vcu-sites li{margin:0}
+body.pchq-workspace .vcu .vcu-sites label{display:flex;align-items:center;gap:10px;min-width:0;padding:10px 12px;border:1px solid var(--vc-line);border-radius:10px;cursor:pointer}
+body.pchq-workspace .vcu .vcu-sites label:hover{border-color:var(--vc-control)}
+body.pchq-workspace .vcu .vcu-sites label:has(input:checked){border-color:var(--vc-ink)}
+body.pchq-workspace .vcu .vcu-sites input{flex:none;margin:0}
+body.pchq-workspace .vcu .vcu-sites span{display:flex;flex-direction:column;min-width:0}
+body.pchq-workspace .vcu .vcu-sites strong{font-size:13px;line-height:19px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.pchq-workspace .vcu .vcu-sites small{color:var(--vc-muted);font-size:11px;line-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* 回调地址：只读 + 复制 */
+body.pchq-workspace .vcu .vcu-copy{display:flex;gap:8px}
+body.pchq-workspace .vcu .vcu-copy input{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;background:#fafafa}
+body.pchq-workspace .vcu .vcu-copy .button{flex:none;min-height:36px;line-height:34px;padding:0 14px}
+
+body.pchq-workspace .vcu .vcu-save{display:flex;align-items:center;gap:12px;margin:4px 0 0}
+body.pchq-workspace .vcu .vcu-save .button{min-height:36px;line-height:34px;padding:0 20px}
+
+/* 交易记录 */
+body.pchq-workspace .vcu .vcu-ledger-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:32px 0 12px}
+body.pchq-workspace .vcu .vcu-ledger-head .pcp-section{margin:0}
+body.pchq-workspace .vcu .pcp-matrix.vcu-ledger thead th,body.pchq-workspace .vcu .pcp-matrix.vcu-ledger td{width:auto;min-width:0;white-space:nowrap}
+body.pchq-workspace .vcu .pcp-matrix.vcu-ledger td strong{display:block;font-size:13px;line-height:20px}
+body.pchq-workspace .vcu .pcp-matrix.vcu-ledger td small{display:block;margin-top:2px;color:var(--vc-muted);font-size:11px;line-height:16px;white-space:normal}
+body.pchq-workspace .vcu .pcp-matrix.vcu-ledger .num{font-variant-numeric:tabular-nums}
+body.pchq-workspace .vcu .pcp-matrix.vcu-ledger tr.is-open>td{border-bottom-color:transparent}
+body.pchq-workspace .vcu .pcp-matrix.vcu-ledger tr.vcu-detail>td{padding-top:0;background:#fcfcfc;white-space:normal}
+body.pchq-workspace .vcu .vcu-logs{margin:0;padding:10px 12px;list-style:none;border:1px solid var(--vc-line);border-radius:8px;background:#fff;font-size:12px;line-height:18px}
+body.pchq-workspace .vcu .vcu-logs li{display:flex;flex-wrap:wrap;gap:4px 10px;margin:0;padding:5px 0;border-bottom:1px solid var(--vc-line)}
+body.pchq-workspace .vcu .vcu-logs li:last-child{border-bottom:0}
+body.pchq-workspace .vcu .vcu-logs time{color:var(--vc-muted);font-variant-numeric:tabular-nums}
+body.pchq-workspace .vcu .vcu-logs small{flex-basis:100%;margin:0;color:var(--vc-muted);font-size:11px;line-height:16px;word-break:break-all}
+body.pchq-workspace .vcu>.pcp-hint{margin-top:10px}
+
+@media(max-width:782px){
+	body.pchq-workspace .vcu .vcu-grid{grid-template-columns:minmax(0,1fr)}
+	body.pchq-workspace .vcu .vcu-ledger-head{flex-wrap:wrap}
+}

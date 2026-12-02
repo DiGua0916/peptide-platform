@@ -1,4 +1,4 @@
-# VialCove Ultipay 收款 0.2.2
+# VialCove Ultipay 收款 0.2.3
 
 Ultipay 托管收银台。和 `peptide-panapay` **完全分开**：自己的命名空间（`VialCove\Ultipay`）、自己的选项、自己的三张数据表、自己的 REST 命名空间（`peptide-ultipay/v1`）、自己的总后台页面、自己的 WooCommerce 付款方式（`vc_ultipay`）。两个插件不互相调用，也不共用任何常量或选项；停掉一个不影响另一个。
 
@@ -9,6 +9,7 @@ Ultipay 托管收银台。和 `peptide-panapay` **完全分开**：自己的命�
 | `\PeptideCore\Hq_Connector` | 店铺端拿总后台连接身份（uuid + 连接密钥） |
 | `\PeptideHq\Sites` / `\PeptideHq\Site_Urls` | 总后台端的店铺名单和地址 |
 | `\PeptideHq\Alerts` | 需要人看的异常开提醒（可选，没有就只落库） |
+| `peptide-hq/assets/hq-plugins.css` | 总后台「Ultipay 收款」页面的骨架（卡片、状态点、表格）用总后台自己的页面组件，所以和「邮件中心」这些页面长得一样；本插件只带一小份 `assets/hub.css` 补这一页特有的样式（0.2.3） |
 
 连接密钥两套协议都会用到，但签名串前缀不同（本插件是 `vc-ultipay-v1`），所以一套协议的签名不可能在另一套上通过。
 
