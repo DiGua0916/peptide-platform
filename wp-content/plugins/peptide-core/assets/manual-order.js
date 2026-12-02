@@ -62,7 +62,7 @@
 	});
 
 	// ---- 运费 ----
-	function shipMode() { var r = root.querySelector('[data-mo-ship]:checked'); return r ? r.value : 'store'; }
+	function shipMode() { var r = root.querySelector('[data-mo-ship]:checked'); return r ? r.value : 'custom'; } // 默认自定义：手动订单不自动跟店铺运费（店主 2026-12-02）
 	root.querySelectorAll('[data-mo-ship]').forEach(function (r) { r.addEventListener('change', function () { $('[data-mo-ship-custom]').hidden = 'custom' !== shipMode(); sum(); }); });
 	$('[data-mo-ship-amount]').addEventListener('input', sum);
 
@@ -144,7 +144,7 @@
 		return '<dt>原价合计</dt><dd><del>' + money(x.reg) + '</del></dd>' +
 			'<dt>商品小计</dt><dd>' + money(x.sub) + '</dd>' +
 			(x.disc ? '<dt>优惠' + (picked.length || swFirst.checked ? '（含店铺活动）' : '') + '</dt><dd class="is-off">−' + money(x.disc) + '</dd>' : '') +
-			'<dt>运费' + ('store' === shipMode() ? '（店铺运费，按美国）' : '') + '</dt><dd>' + (null === x.ship ? ('store' === shipMode() && lines.length ? '计算中…' : '—') : money(x.ship)) + '</dd>' +
+			'<dt>运费' + ('store' === shipMode() ? '（跟店铺运费，按美国估）' : '（自定义）') + '</dt><dd>' + (null === x.ship ? ('store' === shipMode() && lines.length ? '计算中…' : '—') : ('custom' === shipMode() && 0 === x.ship ? '免运费' : money(x.ship))) + '</dd>' +
 			'<dt class="is-total">合计</dt><dd class="is-total">' + money(x.total) + '</dd>';
 	}
 	function paint() {
@@ -185,7 +185,7 @@
 	});
 	$('[data-mo-close]').addEventListener('click', function () { dlg.close(); });
 	$('[data-mo-new]').addEventListener('click', function () {
-		lines = []; discounts = []; restoreNote = ''; picked = []; pickText(); swFirst.checked = false; $('[data-mo-days]').value = '30'; draftId = ''; $('[data-mo-save-new]').hidden = true; root.querySelector('[data-mo-ship][value="store"]').checked = true; $('[data-mo-ship-custom]').hidden = true;
+		lines = []; discounts = []; restoreNote = ''; picked = []; pickText(); swFirst.checked = false; $('[data-mo-days]').value = '30'; draftId = ''; $('[data-mo-save-new]').hidden = true; root.querySelector('[data-mo-ship][value="custom"]').checked = true; $('[data-mo-ship-custom]').hidden = false; $('[data-mo-ship-label]').value = 'Shipping'; $('[data-mo-ship-amount]').value = 0;
 		render(); renderDisc(); dlg.close();
 	});
 

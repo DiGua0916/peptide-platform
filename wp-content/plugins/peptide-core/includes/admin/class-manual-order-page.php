@@ -80,12 +80,14 @@ final class Manual_Order_Page {
 			</section>
 			<section class="pc-mo-card">
 				<h2>运费</h2>
-				<label class="pc-mo-radio"><input type="radio" name="mo-ship" value="store" checked data-mo-ship> 按店铺运费（顾客填地址后自动算）</label>
-				<label class="pc-mo-radio"><input type="radio" name="mo-ship" value="custom" data-mo-ship> 自定义运费</label>
-				<div class="pc-mo-row" data-mo-ship-custom hidden>
+				<?php // 店主 2026-12-02：手动订单的运费默认由店主自己定，不自动跟店铺运费；要跟店铺运费必须自己选。 ?>
+				<p class="pc-mo-hint">手动订单的运费由你定：顾客结账时就是下面这个数，不跟店铺的运费规则，也不会再加别的运费或附加费。</p>
+				<label class="pc-mo-radio"><input type="radio" name="mo-ship" value="custom" checked data-mo-ship> 自定义运费（填 0 就是免运费）</label>
+				<div class="pc-mo-row" data-mo-ship-custom>
 					<label>名称（顾客看到）<input type="text" value="Shipping" data-mo-ship-label></label>
 					<label>运费<input type="number" min="0" step="0.01" value="0" data-mo-ship-amount></label>
 				</div>
+				<label class="pc-mo-radio"><input type="radio" name="mo-ship" value="store" data-mo-ship> 跟店铺运费走（顾客填地址后按店铺的运费方案自动算，估算见右边）</label>
 			</section>
 			<section class="pc-mo-card">
 				<h2>优惠</h2>
