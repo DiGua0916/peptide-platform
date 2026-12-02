@@ -26,6 +26,16 @@
  * 整页打开收单方页面就没有这个问题。所以这一页在有钱包的设备上多给一个入口：新标签页
  * 整页打开同一条收银台地址。这一页留着继续轮询，顾客付完回到这个标签页就去收款成功页。
  * 由总后台的 `wallet` 开关控制。
+ *
+ * 版面（0.2.7，2026-12-02 店主的 iPhone 录屏之后改的）：整页不再滚动，收银台的框固定在屏幕上，
+ * 顶着上面的店名条和三步提示占满剩下的地方，顾客只在框里滚。原来页面和框各滚各的，出过三件事：
+ * 1. 在最上面再往下拉，Safari 的「下拉刷新」把整页重载，顾客在框里填过的访客信息、卡表单全没了。
+ *    现在页面本身滚不动，再加 overscroll-behavior:none 关掉下拉刷新（iOS 16 起、安卓 Chrome 都认）。
+ * 2. 点进框里的输入框，iOS 自动把整页放大（他们的输入框字号小于 16px），而且不缩回去，右边一截被切掉。
+ *    现在对 iOS 在 viewport 上加 maximum-scale=1：只挡这种自动放大，顾客自己双指放大不受影响。
+ * 3. 框有 1300 多像素高，收单方页面里按「框的正中间」摆的东西（比如 3DS 验证弹层）会落在屏幕外面。
+ *    现在框就是屏幕那么大，和直接打开他们的页面是同一种几何，他们怎么摆都在眼前。
+ * 以前放在页面底部的那段说明（付款由支付方处理、付款遇到问题怎么办）收进了店名条右边的「Trouble paying?」。
  */
 namespace VialCove\Ultipay;
 
@@ -153,81 +163,92 @@ final class Pay {
 <html <?php language_attributes(); ?>>
 <head>
 <meta charset="<?php bloginfo( 'charset' ); ?>">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta id="vcviewport" name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<script>
+// iPhone 上点进输入框时，框里的字小于 16px 浏览器就会自动把整页放大，而且不会自己缩回去，右边一截被切掉。
+// maximum-scale=1 只管这种自动放大，顾客自己双指放大照样可以。只给 iOS 加：安卓没有这个毛病，加了反而会禁掉手动缩放。
+(function(){var u=navigator.userAgent||'';if(/iP(hone|od|ad)/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1)){var m=document.getElementById('vcviewport');if(m){m.setAttribute('content',m.getAttribute('content')+', maximum-scale=1');}}})();
+</script>
 <meta name="robots" content="noindex,nofollow">
 <title><?php echo esc_html( sprintf( 'Pay for order #%s', $order->get_order_number() ) ); ?></title>
 <style>
 :root{--ink:#16202c;--muted:#5b6b7e;--line:#e3e8ee;--bg:#f5f7fa;--accent:#1f3864}
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
-.wrap{max-width:860px;margin:0 auto;padding:0 0 32px}
-.bar{background:#fff;border-bottom:1px solid var(--line);padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
-.brand{font-weight:700;letter-spacing:.2px}
-.lock{color:var(--muted);font-size:13px;white-space:nowrap}
-.head{padding:16px 16px 10px}
-.head h1{margin:0 0 4px;font-size:19px;line-height:1.3}
-.head p{margin:0;color:var(--muted);font-size:14px}
-.amt{font-weight:700}
-.steps{list-style:none;margin:0 16px 12px;padding:12px 14px;background:#fff;border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;gap:8px;font-size:14px;line-height:1.4}
-.steps li{display:flex;align-items:flex-start;gap:10px;margin:0}
-.steps i{flex:none;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-style:normal;font-size:12px;font-weight:700;line-height:22px;text-align:center}
-.steps small{display:block;color:var(--muted);font-size:13px}
-.steps .narrow{display:none}
-.frame{position:relative;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:0 16px}
-.loading{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;align-items:center;gap:8px;padding:72px 20px 0;background:#fff;text-align:center;transition:opacity .35s ease,visibility 0s linear .35s}
+[hidden]{display:none!important}
+/* 整页不滚动：收银台的框固定在屏幕上、顶着上面这两条占满剩下的地方，顾客只在框里滚。
+   以前是页面和框各滚各的，在最上面再往下拉就触发浏览器的「下拉刷新」，整页重载，填过的东西全没了（店主 2026-12-02 的录屏）。
+   overscroll-behavior:none 就是关掉这个下拉刷新（iOS 16 起、安卓 Chrome 都认）。 */
+html,body{margin:0;padding:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+.app{position:fixed;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column}
+.bar{flex:none;position:relative;z-index:3;background:#fff;border-bottom:1px solid var(--line);padding:9px 14px 8px}
+.bar-main,.bar-sub{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;letter-spacing:.2px}
+.lock{flex:none;color:var(--muted);font-size:12.5px;white-space:nowrap}
+.bar-sub{margin-top:1px;color:var(--muted);font-size:12.5px;line-height:1.4}
+.where{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.amt{font-weight:700;color:var(--ink)}
+.help{flex:none}
+.help summary{list-style:none;cursor:pointer;color:var(--accent);text-decoration:underline;white-space:nowrap}
+.help summary::-webkit-details-marker{display:none}
+.help-panel{position:absolute;top:100%;right:8px;left:8px;z-index:4;max-width:420px;margin:6px 0 0 auto;padding:12px 14px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(22,32,44,.18);color:var(--ink);font-size:13.5px;line-height:1.55}
+.help-panel p{margin:0 0 8px}
+.help-panel p:last-child{margin:0;color:var(--muted)}
+.help-panel a{color:var(--accent)}
+.guide{flex:none;display:flex;align-items:center;gap:10px;padding:7px 10px 7px 14px;background:#eef2f8;border-bottom:1px solid var(--line)}
+.steps{flex:1 1 auto;min-width:0;list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:3px 12px;font-size:12.5px;line-height:1.35}
+.steps li{display:flex;align-items:flex-start;gap:5px;margin:0}
+.steps i{flex:none;width:17px;height:17px;border-radius:50%;background:var(--accent);color:#fff;font-style:normal;font-size:11px;font-weight:700;line-height:17px;text-align:center}
+.wbtn{flex:none;display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 13px;border-radius:9px;background:#000;color:#fff;font-size:13.5px;font-weight:600;text-decoration:none;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+.wbtn:active{opacity:.85}
+.state{flex:none;display:none;padding:9px 14px;border-bottom:1px solid var(--line);font-size:13.5px;line-height:1.45}
+.state.show{display:block}
+.state.ok{background:#e7f6ec;color:#15603a}
+.state.warn{background:#fdf3e2;color:#7a5311}
+.state.info{background:#e8eef8;color:#1f3864}
+.frame{flex:1 1 auto;min-height:0;position:relative;background:#fff}
+.frame iframe{position:absolute;top:0;left:0;display:block;width:100%;height:100%;border:0;background:#fff}
+.loading{position:absolute;top:0;right:0;bottom:0;left:0;z-index:1;display:flex;flex-direction:column;align-items:center;gap:8px;padding:56px 20px 0;background:#fff;text-align:center;transition:opacity .35s ease,visibility 0s linear .35s}
 .loading.hide{opacity:0;visibility:hidden;pointer-events:none}
 .loading strong{font-size:16px}
 .loading small{color:var(--muted);font-size:13px;max-width:34ch}
 .spin{width:38px;height:38px;margin-bottom:6px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent);animation:vcspin .9s linear infinite}
 @keyframes vcspin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}.loading{transition:none}}
-iframe{display:block;width:100%;height:1180px;border:0;background:#fff}
-.note{margin:14px 16px 0;color:var(--muted);font-size:13px;line-height:1.6}
-.note a{color:var(--accent)}
-.state{margin:14px 16px 0;padding:12px 14px;border-radius:10px;font-size:14px;display:none}
-.state.show{display:block}
-.state.ok{background:#e7f6ec;color:#15603a}
-.state.warn{background:#fdf3e2;color:#7a5311}
-.state.info{background:#e8eef8;color:#1f3864}
-[hidden]{display:none!important}
-.wallet{margin:0 16px 10px;padding:14px;background:#fff;border:1px solid var(--line);border-radius:12px}
-.wbtn{display:flex;align-items:center;justify-content:center;min-height:50px;padding:0 16px;border-radius:10px;background:#000;color:#fff;font-size:17px;font-weight:600;text-decoration:none;-webkit-tap-highlight-color:transparent}
-.wbtn:active{opacity:.85}
-.wallet small{display:block;margin-top:10px;color:var(--muted);font-size:13px;line-height:1.5}
-.or{display:flex;align-items:center;gap:12px;margin:0 16px 10px;color:var(--muted);font-size:13px}
-.or:before,.or:after{content:"";flex:1;height:1px;background:var(--line)}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-@media (min-width:700px){.steps{flex-direction:row;gap:20px}.steps li{flex:1}}
-@media (max-width:800px){.steps .narrow{display:inline}}
-@media (max-width:600px){iframe{height:1320px}.head h1{font-size:17px}}
+@media (max-width:600px){.wide{display:none}}
 </style>
 </head>
 <body>
-<div class="bar">
-	<span class="brand"><?php echo esc_html( $shop ); ?></span>
-	<span class="lock">&#128274; Secure payment</span>
-</div>
-<div class="wrap">
-	<div class="head">
-		<h1>Complete your payment</h1>
-		<p>Order #<?php echo esc_html( $order->get_order_number() ); ?> &middot; <span class="amt"><?php echo esc_html( $total ); ?></span> &middot; You are still on <?php echo esc_html( wp_parse_url( home_url( '/' ), PHP_URL_HOST ) ); ?></p>
-	</div>
-	<?php if ( $wallet ) : ?>
-	<?php // 钱包入口。先藏着：页面脚本确认这台设备有钱包接口（Apple Pay 或安卓上的 Google Pay）才露出来，免得答应了给不了。地址和框里那条是同一条。 ?>
-	<div id="vcwallet" hidden>
-		<div class="wallet">
-			<a id="vcwallet-go" class="wbtn" href="<?php echo esc_url( $checkout ); ?>" target="_blank" rel="noopener" referrerpolicy="origin"><span id="vcwallet-label">Pay with Apple Pay or Google Pay</span></a>
-			<small>Opens in a new tab. There: <strong>continue as a guest</strong> &rarr; name and email &rarr; <strong>Credit or Debit Card</strong> &rarr; <span data-wallet-name>your wallet</span>, if it is set up on this device.</small>
+<div class="app">
+	<header class="bar">
+		<div class="bar-main">
+			<span class="brand"><?php echo esc_html( $shop ); ?></span>
+			<span class="lock">&#128274; Secure payment</span>
 		</div>
-		<p class="or"><span>or pay by card below</span></p>
+		<div class="bar-sub">
+			<span class="where">Order #<?php echo esc_html( $order->get_order_number() ); ?> &middot; <span class="amt"><?php echo esc_html( $total ); ?></span><span class="wide"> &middot; You are still on <?php echo esc_html( wp_parse_url( home_url( '/' ), PHP_URL_HOST ) ); ?></span></span>
+			<?php // 以前放在页面最底下的那段话。页面不再往下滚了，收进这个小面板里。 ?>
+			<details class="help" id="vchelp">
+				<summary>Trouble paying?</summary>
+				<div class="help-panel">
+					<p><a href="<?php echo esc_url( $back ); ?>">Go back to your order</a> and try again, or <a href="<?php echo esc_url( $help ); ?>">return to the store</a>.</p>
+					<p>Your order is saved — you can come back to this page from the email we sent you.</p>
+					<p>Payment is handled by our payment provider in the box below. Your card details never reach this site.</p>
+				</div>
+			</details>
+		</div>
+	</header>
+	<div class="guide">
+		<?php // 收单方的收银台要顾客先选「访客」并填姓名邮箱，付款方式才解锁；这一步在框里面，我们去不掉，只能在框外面说清楚怎么走。 ?>
+		<ol class="steps" aria-label="How to pay">
+			<li><i>1</i><span>Scroll down to <strong>continue as a guest</strong></span></li>
+			<li><i>2</i><span><strong>Name and email</strong></span></li>
+			<li><i>3</i><span><strong>Credit or Debit Card</strong></span></li>
+		</ol>
+		<?php if ( $wallet ) : ?>
+		<?php // 钱包入口。先藏着：页面脚本确认这台设备有钱包接口（Apple Pay 或安卓上的 Google Pay）才露出来，免得答应了给不了。地址和框里那条是同一条。 ?>
+		<span id="vcwallet" hidden><a id="vcwallet-go" class="wbtn" href="<?php echo esc_url( $checkout ); ?>" target="_blank" rel="noopener" referrerpolicy="origin"><span id="vcwallet-label">Apple Pay / Google Pay</span></a></span>
+		<?php endif; ?>
 	</div>
-	<?php endif; ?>
-	<?php // 收单方的收银台要顾客先选「访客」并填姓名邮箱，付款方式才解锁；这一步在框里面，我们去不掉，只能在框外面说清楚怎么走。 ?>
-	<ol class="steps" aria-label="How to pay">
-		<li><i>1</i><span>In the secure box below, tap <strong>continue as a guest</strong><small>No account or sign-in needed.<span class="narrow"> It is just below the order summary — scroll down inside the box.</span></small></span></li>
-		<li><i>2</i><span>Enter your <strong>name and email</strong></span></li>
-		<li><i>3</i><span>Choose <strong>Credit or Debit Card</strong> and pay</span></li>
-	</ol>
 	<div id="state" class="state" role="status" aria-live="polite"></div>
 	<div class="frame">
 		<?php // 收单方的收银台第一次打开要下两兆多的脚本（他们自己说的：付过一次浏览器才有缓存），这段时间框里是空白，所以盖一层「加载中」。 ?>
@@ -238,10 +259,6 @@ iframe{display:block;width:100%;height:1180px;border:0;background:#fff}
 		</div>
 		<iframe id="vcpay" src="<?php echo esc_url( $checkout ); ?>" title="Secure payment form" allow="payment *" referrerpolicy="origin" loading="eager"></iframe>
 	</div>
-	<p class="note">
-		Payment is handled by our payment provider inside the box above. Your card details never reach this site.<br>
-		Trouble paying? <a href="<?php echo esc_url( $back ); ?>">Go back to your order</a> and try again, or <a href="<?php echo esc_url( $help ); ?>">return to the store</a>. Your order is saved — you can come back to this page from the email we sent you.
-	</p>
 </div>
 <script id="vcpay-config" type="application/json"><?php echo $config; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_json_encode 输出，内容是本站自己生成的地址 ?></script>
 <script>
@@ -325,6 +342,10 @@ iframe{display:block;width:100%;height:1180px;border:0;background:#fff}
 	document.addEventListener('visibilitychange', function () { if (!document.hidden) { onReturn(); } });
 	window.addEventListener('pageshow', function (e) { if (e.persisted) { onReturn(); } });
 
+	// 「Trouble paying?」的小面板盖在框的最上面一截。顾客点进框里时窗口会失去焦点，顺手把它收起来。
+	var helpBox = document.getElementById('vchelp');
+	if (helpBox) { window.addEventListener('blur', function () { helpBox.open = false; }); }
+
 	// 钱包入口。收单方的收银台嵌在别的网站里时不出现 Apple Pay / Google Pay，整页打开才有。
 	// 只在这台设备确实有钱包接口时才露出来；判断不出来就不显示，顾客照常在下面刷卡。
 	var wallet = document.getElementById('vcwallet');
@@ -336,14 +357,13 @@ iframe{display:block;width:100%;height:1180px;border:0;background:#fff}
 		if (kind) {
 			var walletName = kind === 'apple' ? 'Apple Pay' : 'Google Pay';
 			var label = document.getElementById('vcwallet-label');
-			if (label) { label.textContent = 'Pay with ' + walletName; }
-			var spots = wallet.querySelectorAll('[data-wallet-name]');
-			for (var i = 0; i < spots.length; i++) { spots[i].textContent = walletName; }
+			if (label) { label.textContent = walletName + ' ↗'; }
+			walletGo.setAttribute('aria-label', 'Pay with ' + walletName + ' (opens in a new tab)');
 			wallet.hidden = false;
-			// 不拦这次点击：链接自己在新标签页打开。这里只回报一次「他点了钱包入口」，并告诉他付完回到这一页。
+			// 不拦这次点击：链接自己在新标签页打开。这里只回报一次「他点了钱包入口」，并告诉他到了那边怎么走、付完回到这一页。
 			walletGo.addEventListener('click', function () {
 				try { fetch(cfg.opened + '&via=' + kind, { method: 'POST', keepalive: true, credentials: 'omit' }); } catch (e) {}
-				say('The payment page opened in a new tab. After you pay there, come back to this tab — your receipt will be waiting here.', 'info');
+				say('The payment page opened in a new tab. There, follow the same three steps — ' + walletName + ' shows under Credit or Debit Card if it is set up on this device. After you pay, come back to this tab for your receipt.', 'info');
 			});
 		}
 	}
