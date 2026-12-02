@@ -45,7 +45,7 @@ final class Mail_Page {
 
 	public static function assets(): void {
 		$page = (string) ( $_GET['page'] ?? '' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		if ( self::SLUG !== $page && self::SLUG . '-compose' !== $page ) {
+		if ( self::SLUG !== $page && self::SLUG . '-compose' !== $page && Inbox_Page::SLUG !== $page ) {
 			return;
 		}
 		$ver = static fn( string $f ): string => PEPTIDE_CORE_VERSION . '.' . (int) @filemtime( PEPTIDE_CORE_DIR . '/assets/' . $f ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
@@ -70,7 +70,7 @@ final class Mail_Page {
 		}
 	}
 
-	private static function flash( string $type, string $msg ): void {
+	public static function flash( string $type, string $msg ): void {
 		set_transient( 'pc_mail_flash_' . get_current_user_id(), array( $type, $msg ), 120 );
 	}
 
@@ -151,10 +151,11 @@ final class Mail_Page {
 
 	// ---------- 页面 ----------
 
-	private static function head( string $active ): void {
-		echo '<div class="wrap pc-mail"><header class="pc-mail__head"><div><h1>邮件</h1><p>这家店发出去的所有邮件都在这里；也可以直接给顾客写信。发件人是店铺自己的域名（由总后台统一发出）。</p></div>';
+	public static function head( string $active ): void {
+		echo '<div class="wrap pc-mail"><header class="pc-mail__head"><div><h1>邮件</h1><p>顾客发给这家店的信、这家店发出去的所有邮件都在这里；也可以直接给顾客写信。发件人是店铺自己的域名（由总后台统一发出）。</p></div>';
 		echo '<div class="pc-mail__actions"><a class="button button-primary" href="' . esc_url( self::compose_url() ) . '">写邮件</a> <a class="button" href="' . esc_url( admin_url( 'admin.php?page=' . Store_Settings::SYSTEM_SLUG . '&section=email' ) ) . '">自动通知的开关</a> <a class="button" href="' . esc_url( admin_url( 'admin.php?page=' . Email_Campaigns_Page::SLUG ) ) . '">群发（邮件活动）</a></div></header>';
-		echo '<nav class="nav-tab-wrapper pc-mail__tabs"><a class="nav-tab' . ( 'outbox' === $active ? ' nav-tab-active' : '' ) . '" href="' . esc_url( self::url() ) . '">发件箱</a><a class="nav-tab' . ( 'compose' === $active ? ' nav-tab-active' : '' ) . '" href="' . esc_url( self::compose_url() ) . '">写邮件</a><a class="nav-tab' . ( 'templates' === $active ? ' nav-tab-active' : '' ) . '" href="' . esc_url( self::compose_url( array( 'tab' => 'templates' ) ) ) . '">常用模板</a></nav>';
+		$unread = \PeptideCore\Mail_Inbox::unread();
+		echo '<nav class="nav-tab-wrapper pc-mail__tabs"><a class="nav-tab' . ( 'inbox' === $active ? ' nav-tab-active' : '' ) . '" href="' . esc_url( Inbox_Page::url() ) . '">收件箱' . ( $unread ? ' <span class="pc-mail__count">' . (int) $unread . '</span>' : '' ) . '</a><a class="nav-tab' . ( 'outbox' === $active ? ' nav-tab-active' : '' ) . '" href="' . esc_url( self::url() ) . '">发件箱</a><a class="nav-tab' . ( 'compose' === $active ? ' nav-tab-active' : '' ) . '" href="' . esc_url( self::compose_url() ) . '">写邮件</a><a class="nav-tab' . ( 'templates' === $active ? ' nav-tab-active' : '' ) . '" href="' . esc_url( self::compose_url( array( 'tab' => 'templates' ) ) ) . '">常用模板</a></nav>';
 		$flash = self::take_flash();
 		if ( $flash ) {
 			echo '<div class="notice notice-' . ( 'error' === $flash[0] ? 'error' : 'success' ) . ' is-dismissible"><p>' . esc_html( $flash[1] ) . '</p></div>';

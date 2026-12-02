@@ -140,6 +140,7 @@ final class Plugin {
 		Api\Store_Api::register_hooks();
 		Cart_Write_Lock::register_hooks();
 		Mail_Outbox::register_hooks();
+		Mail_Inbox::register_hooks(); // 收件箱：Cloudflare Worker 送信进来的接口（2026-12-02）。
 		Domain_Mail_Sync::register_hooks();
 		Page_Cache::register_hooks();
 		Static_Cdn::register_hooks();
@@ -182,6 +183,7 @@ final class Plugin {
 			Admin\Tax_Page::register_hooks();
 			Admin\Email_Center::register_hooks();
 			Admin\Mail_Page::register_hooks();
+			Admin\Inbox_Page::register_hooks();
 			Admin\Terms_Page::register_hooks();
 			Admin\Recovery_Page::register_hooks();
 			Admin\Checkout_Dropoff_Page::register_hooks();
