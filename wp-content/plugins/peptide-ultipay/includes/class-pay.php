@@ -18,6 +18,14 @@
  * 订单当前状态，不是收单方的说法。
  *
  * 整页由总后台的 `embed` 开关控制：关掉就退回原来的直接跳转，60 秒内生效，不用发版。
+ *
+ * 钱包入口（0.2.7，2026-12-02）：内嵌有一个代价——框里不出现 Apple Pay / Google Pay。
+ * 收单方的卡表单是 Stripe 的，Stripe 在页面被嵌进别的网站时，按**最外层网站**的域名
+ * 核对钱包资格（商户标识是 merchant.<最外层域名>.<账户>.stripe，建会话时还会上报
+ * top_level_referrer_host）。我们店的域名没有登记在收单方的 Stripe 账户里，所以钱包被隐藏；
+ * 整页打开收单方页面就没有这个问题。所以这一页在有钱包的设备上多给一个入口：新标签页
+ * 整页打开同一条收银台地址。这一页留着继续轮询，顾客付完回到这个标签页就去收款成功页。
+ * 由总后台的 `wallet` 开关控制。
  */
 namespace VialCove\Ultipay;
 
@@ -71,6 +79,14 @@ final class Pay {
 			&& 'https' === wp_parse_url( $url, PHP_URL_SCHEME );
 	}
 
+	/**
+	 * 钱包入口回报里的 `via`：只认这两个值，别的一律当成普通的「打开了收银台」。
+	 * 纯函数，好单测。
+	 */
+	public static function wallet_kind( string $via ): string {
+		return in_array( $via, array( 'apple', 'google' ), true ) ? $via : '';
+	}
+
 	/** 前台请求进来时的分叉。不是我们的地址就什么都不做。 */
 	public static function maybe_render(): void {
 		$id = isset( $_GET[ self::QUERY ] ) ? absint( wp_unslash( $_GET[ self::QUERY ] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
@@ -119,6 +135,8 @@ final class Pay {
 		$total = wp_strip_all_tags( wc_price( $order->get_total(), array( 'currency' => $order->get_currency() ) ) );
 		$back = $order->get_checkout_payment_url();
 		$help = wc_get_page_permalink( 'shop' );
+		// 只读本机缓存里的开关，不为这一页去请求总后台（见 Bridge::cached_flag）。
+		$wallet = Bridge::cached_flag( 'wallet' );
 		$config = wp_json_encode( array(
 			'state'   => $state_url,
 			'opened'  => $opened_url,
@@ -170,6 +188,14 @@ iframe{display:block;width:100%;height:1180px;border:0;background:#fff}
 .state.show{display:block}
 .state.ok{background:#e7f6ec;color:#15603a}
 .state.warn{background:#fdf3e2;color:#7a5311}
+.state.info{background:#e8eef8;color:#1f3864}
+[hidden]{display:none!important}
+.wallet{margin:0 16px 10px;padding:14px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.wbtn{display:flex;align-items:center;justify-content:center;min-height:50px;padding:0 16px;border-radius:10px;background:#000;color:#fff;font-size:17px;font-weight:600;text-decoration:none;-webkit-tap-highlight-color:transparent}
+.wbtn:active{opacity:.85}
+.wallet small{display:block;margin-top:10px;color:var(--muted);font-size:13px;line-height:1.5}
+.or{display:flex;align-items:center;gap:12px;margin:0 16px 10px;color:var(--muted);font-size:13px}
+.or:before,.or:after{content:"";flex:1;height:1px;background:var(--line)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media (min-width:700px){.steps{flex-direction:row;gap:20px}.steps li{flex:1}}
 @media (max-width:800px){.steps .narrow{display:inline}}
@@ -186,6 +212,16 @@ iframe{display:block;width:100%;height:1180px;border:0;background:#fff}
 		<h1>Complete your payment</h1>
 		<p>Order #<?php echo esc_html( $order->get_order_number() ); ?> &middot; <span class="amt"><?php echo esc_html( $total ); ?></span> &middot; You are still on <?php echo esc_html( wp_parse_url( home_url( '/' ), PHP_URL_HOST ) ); ?></p>
 	</div>
+	<?php if ( $wallet ) : ?>
+	<?php // 钱包入口。先藏着：页面脚本确认这台设备有钱包接口（Apple Pay 或安卓上的 Google Pay）才露出来，免得答应了给不了。地址和框里那条是同一条。 ?>
+	<div id="vcwallet" hidden>
+		<div class="wallet">
+			<a id="vcwallet-go" class="wbtn" href="<?php echo esc_url( $checkout ); ?>" target="_blank" rel="noopener" referrerpolicy="origin"><span id="vcwallet-label">Pay with Apple Pay or Google Pay</span></a>
+			<small>Opens the payment page in a new tab. There, tap <strong>continue as a guest</strong>, enter your name and email, then choose <strong>Credit or Debit Card</strong> &mdash; <span data-wallet-name>your wallet</span> shows there if it is set up on this device.</small>
+		</div>
+		<p class="or"><span>or pay by card below</span></p>
+	</div>
+	<?php endif; ?>
 	<?php // 收单方的收银台要顾客先选「访客」并填姓名邮箱，付款方式才解锁；这一步在框里面，我们去不掉，只能在框外面说清楚怎么走。 ?>
 	<ol class="steps" aria-label="How to pay">
 		<li><i>1</i><span>In the secure box below, tap <strong>continue as a guest</strong><small>No account or sign-in needed.<span class="narrow"> It is just below the order summary — scroll down inside the box.</span></small></span></li>
@@ -217,7 +253,9 @@ iframe{display:block;width:100%;height:1180px;border:0;background:#fff}
 	var frame = document.getElementById('vcpay');
 	var started = Date.now();
 	var reported = false;
-	var stopped = false;
+	var done = false;     // 已付款，或订单已经不能再付：之后什么都不用查了
+	var expired = false;  // 这一页开得太久：不再定时查，但顾客回到这一页时还会查一次
+	var timer = null;
 
 	function say(text, kind) {
 		box.textContent = text;
@@ -243,34 +281,72 @@ iframe{display:block;width:100%;height:1180px;border:0;background:#fff}
 		try { fetch(cfg.opened, { method: 'POST', keepalive: true, credentials: 'omit' }); } catch (e) {}
 	});
 
-	// 轮询的只是我们自己的订单状态。前端永远不决定收没收到钱。
-	function poll() {
-		if (stopped) { return; }
-		var age = (Date.now() - started) / 1000;
-		if (age > cfg.window) {
-			stopped = true;
-			say('This payment page has been open for a while. If you have already paid, your order will update on its own — you can close this page.', 'warn');
-			return;
-		}
-		fetch(cfg.state, { credentials: 'omit', cache: 'no-store' })
+	// 查的只是我们自己的订单状态。前端永远不决定收没收到钱。
+	function check() {
+		return fetch(cfg.state, { credentials: 'omit', cache: 'no-store' })
 			.then(function (r) { return r.ok ? r.json() : null; })
 			.then(function (d) {
-				if (!d) { return; }
+				if (!d || done) { return; }
 				if (d.paid && d.redirect) {
-					stopped = true;
+					done = true;
 					say('Payment received. Taking you to your receipt…', 'ok');
 					window.location.replace(d.redirect);
 					return;
 				}
 				if (d.closed) {
-					stopped = true;
+					done = true;
 					say('This order is no longer open for payment. Please start a new order.', 'warn');
 				}
 			})
-			.catch(function () {})
-			.then(function () { if (!stopped) { setTimeout(poll, age < 180 ? 4000 : 9000); } });
+			.catch(function () {});
 	}
-	setTimeout(poll, 4000);
+	function schedule(ms) {
+		clearTimeout(timer);
+		if (!done && !expired) { timer = setTimeout(poll, ms); }
+	}
+	function poll() {
+		if (done || expired) { return; }
+		var age = (Date.now() - started) / 1000;
+		if (age > cfg.window) {
+			expired = true;
+			say('This payment page has been open for a while. If you have already paid, your order will update on its own — you can close this page.', 'warn');
+			return;
+		}
+		check().then(function () { schedule(age < 180 ? 4000 : 9000); });
+	}
+	schedule(4000);
+
+	// 顾客从别的标签页回到这一页（比如刚在整页打开的收单方页面上付完）：马上查一次，不等下一轮。
+	// 手机浏览器会把后台标签页的定时器停掉，不这样做他回来要干等。
+	function onReturn() {
+		if (done) { return; }
+		if (expired) { check(); } else { schedule(0); }
+	}
+	document.addEventListener('visibilitychange', function () { if (!document.hidden) { onReturn(); } });
+	window.addEventListener('pageshow', function (e) { if (e.persisted) { onReturn(); } });
+
+	// 钱包入口。收单方的收银台嵌在别的网站里时不出现 Apple Pay / Google Pay，整页打开才有。
+	// 只在这台设备确实有钱包接口时才露出来；判断不出来就不显示，顾客照常在下面刷卡。
+	var wallet = document.getElementById('vcwallet');
+	var walletGo = document.getElementById('vcwallet-go');
+	if (wallet && walletGo) {
+		var kind = '';
+		try { if (window.ApplePaySession && window.ApplePaySession.canMakePayments()) { kind = 'apple'; } } catch (e) {}
+		if (!kind && window.PaymentRequest && /Android/i.test(navigator.userAgent || '')) { kind = 'google'; }
+		if (kind) {
+			var walletName = kind === 'apple' ? 'Apple Pay' : 'Google Pay';
+			var label = document.getElementById('vcwallet-label');
+			if (label) { label.textContent = 'Pay with ' + walletName; }
+			var spots = wallet.querySelectorAll('[data-wallet-name]');
+			for (var i = 0; i < spots.length; i++) { spots[i].textContent = walletName; }
+			wallet.hidden = false;
+			// 不拦这次点击：链接自己在新标签页打开。这里只回报一次「他点了钱包入口」，并告诉他付完回到这一页。
+			walletGo.addEventListener('click', function () {
+				try { fetch(cfg.opened + '&via=' + kind, { method: 'POST', keepalive: true, credentials: 'omit' }); } catch (e) {}
+				say('The payment page opened in a new tab. After you pay there, come back to this tab — your receipt will be waiting here.', 'info');
+			});
+		}
+	}
 })();
 </script>
 </body>
@@ -317,10 +393,28 @@ iframe{display:block;width:100%;height:1180px;border:0;background:#fff}
 	 *
 	 * 这条只改订单备注和一个计数，不改状态、不改金额。第一次留备注，之后只累加，
 	 * 免得刷新几次就把订单备注刷满。
+	 *
+	 * 带 `via=apple` / `via=google` 时是另一件事：顾客点了付款页上的钱包入口。
+	 * 走同一条路由（不新开路由，边缘白名单和缓存规则都不用动），单独记数、单独留备注。
 	 */
 	public static function opened( \WP_REST_Request $request ) {
 		$order = self::order_from( $request );
 		if ( ! $order ) { return new \WP_Error( 'vc_ultipay_not_found', 'Order not found.', array( 'status' => 404 ) ); }
+		$via = $request->get_param( 'via' );
+		$wallet = is_string( $via ) ? self::wallet_kind( $via ) : '';
+		if ( '' !== $wallet ) {
+			// 顾客点了钱包入口。和「打开了收银台」分开记：这一条说明他是奔着钱包去的，
+			// 收单方页面是整页打开的，不在本站的框里。同样只留第一次的备注，之后只累加。
+			$count = (int) $order->get_meta( '_vc_ultipay_wallet' );
+			if ( $count < 1 ) {
+				$order->add_order_note( sprintf( 'Ultipay：顾客点了付款页上的 %s 入口（收单方页面在新标签页整页打开，钱包只在那里出现）。', 'apple' === $wallet ? 'Apple Pay' : 'Google Pay' ) );
+			}
+			$order->update_meta_data( '_vc_ultipay_wallet', (string) min( 999, $count + 1 ) );
+			$order->save();
+			$response = new \WP_REST_Response( array( 'ok' => true ), 200 );
+			$response->header( 'Cache-Control', 'no-store, max-age=0' );
+			return $response;
+		}
 		$count = (int) $order->get_meta( '_vc_ultipay_opened' );
 		if ( $count < 1 ) {
 			$order->add_order_note( 'Ultipay：顾客已经打开收银台（本站内嵌页加载成功）。' );

@@ -167,6 +167,8 @@ final class Hub_Page {
 							<p class="pcp-hint">关着的时候，授权店铺的结账页不显示这个付款方式。</p></div>
 						<div class="vcu-opt"><label class="pcp-check"><input type="checkbox" name="embed" value="yes" <?php checked( Settings::flag( $raw['embed'] ) ); ?>> 收银台嵌在本站付款页里</label>
 							<p class="pcp-hint">顾客留在店铺域名上付款，付完自动回到收款成功页，订单上会记一条「顾客已经打开收银台」。取消勾选，就是下单后直接跳到收单方页面。保存后 1 分钟内生效。</p></div>
+						<div class="vcu-opt"><label class="pcp-check"><input type="checkbox" name="wallet" value="yes" <?php checked( Settings::flag( $raw['wallet'] ) ); ?>> 付款页上给 Apple Pay / Google Pay 一个入口</label>
+							<p class="pcp-hint">收银台嵌在本站时，里面不会出现 Apple Pay / Google Pay，整页打开收单方页面才有。勾上后，本站付款页在有钱包的手机或电脑上多一个按钮，点了在新标签页整页打开收单方页面；刷卡的顾客照旧在本站付。顾客点过这个按钮，订单上会记一条备注。只在上面「嵌在本站付款页里」开着时有用。保存后几分钟内生效。</p></div>
 						<div class="vcu-opt"><label class="pcp-check"><input type="checkbox" name="test_mode" value="yes" <?php checked( $testing ); ?>> 测试商户</label>
 							<p class="pcp-hint">只在使用收单方给的测试商户时勾选。它不会模拟付款；正式环境勾着它收不了款。</p></div>
 					</div>

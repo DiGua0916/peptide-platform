@@ -58,17 +58,40 @@ final class Bridge {
 		try { self::identity(); return true; } catch ( \Throwable $error ) { return false; }
 	}
 
+	private static function policy_key( array $identity ): string {
+		return 'vc_ultipay_policy_' . substr( hash( 'sha256', $identity['url'] . '|' . $identity['uuid'] ), 0, 32 );
+	}
+
 	/** 展示策略，短期缓存。里面没有任何商户参数。 */
 	public static function policy(): array {
 		$identity = self::identity();
-		$cache = 'vc_ultipay_policy_' . substr( hash( 'sha256', $identity['url'] . '|' . $identity['uuid'] ), 0, 32 );
+		$cache = self::policy_key( $identity );
 		$data = get_transient( $cache );
 		if ( false === $data ) {
 			$data = Protocol::request( $identity['url'], $identity['key'], $identity['uuid'], Protocol::POLICY, array(), 5 );
 			$data = self::validate_policy( $data );
 			set_transient( $cache, $data, self::CACHE_TTL );
+			// 再留一份放得久的：短缓存过期之后，付款页还能看到最近一次取到的开关（见 cached_flag）。内容没变就不重写。
+			if ( get_transient( $cache . '_seen' ) !== $data ) { set_transient( $cache . '_seen', $data, WEEK_IN_SECONDS ); }
 		}
 		return self::validate_policy( $data );
+	}
+
+	/**
+	 * 展示策略里的一个开关，只读本机缓存，绝不为它去请求总后台。给付款页用。
+	 *
+	 * 付款页是顾客掏钱的地方，不能因为总后台慢或者连不上而变慢，所以这里宁可看一份稍旧的：
+	 * 先看 60 秒的短缓存，没有就看最近一次取到的那份（结账页每次取策略都会刷新它）。
+	 * 两份都没有、或者读的时候出任何问题，一律当成关。
+	 */
+	public static function cached_flag( string $name ): bool {
+		try {
+			$cache = self::policy_key( self::identity() );
+			$data = get_transient( $cache );
+			if ( false === $data ) { $data = get_transient( $cache . '_seen' ); }
+			if ( false === $data ) { return false; }
+			return true === ( self::validate_policy( $data )[ $name ] ?? false );
+		} catch ( \Throwable $error ) { return false; }
 	}
 
 	private static function validate_policy( $data ): array {
@@ -78,10 +101,10 @@ final class Bridge {
 			|| ! is_string( $data['description'] ?? null ) || mb_strlen( $data['description'] ) > 1000 ) {
 			throw new Protocol_Error( 'hub_policy_invalid', 503 );
 		}
-		// embed、replace、fallback 是后加的字段：总后台还没发新版时它们不在报文里，一律当成关掉。
+		// embed、replace、fallback、wallet 是后加的字段：总后台还没发新版时它们不在报文里，一律当成关掉。
 		return array( 'version' => 1, 'enabled' => $data['enabled'], 'title' => $data['title'], 'description' => $data['description'],
 			'test_mode' => $data['test_mode'], 'embed' => true === ( $data['embed'] ?? null ), 'replace' => true === ( $data['replace'] ?? null ),
-			'fallback' => true === ( $data['fallback'] ?? null ) );
+			'fallback' => true === ( $data['fallback'] ?? null ), 'wallet' => true === ( $data['wallet'] ?? null ) );
 	}
 
 	/**

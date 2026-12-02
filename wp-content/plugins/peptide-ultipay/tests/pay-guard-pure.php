@@ -63,5 +63,15 @@ namespace {
 	check( '空串不可用', ! Pay::usable_checkout( '' ) );
 	check( '超长不可用', ! Pay::usable_checkout( 'https://a.invalid/' . str_repeat( 'x', 9000 ) ) );
 
+	// ---- 钱包入口回报里的 via（只认两个固定值，别的都当成普通的「打开了收银台」）----
+	check( 'apple 认', 'apple' === Pay::wallet_kind( 'apple' ) );
+	check( 'google 认', 'google' === Pay::wallet_kind( 'google' ) );
+	check( '空串不认', '' === Pay::wallet_kind( '' ) );
+	check( '大小写不放宽', '' === Pay::wallet_kind( 'Apple' ) );
+	check( '别的钱包名不认', '' === Pay::wallet_kind( 'paypal' ) );
+	check( '带换行不认', '' === Pay::wallet_kind( "apple\n" ) );
+	check( '带空格不认', '' === Pay::wallet_kind( ' google' ) );
+	check( '数字不认', '' === Pay::wallet_kind( '1' ) );
+
 	echo 'pay-guard-pure: ' . $checks . " 项通过\n";
 }

@@ -41,6 +41,10 @@ final class Settings {
 			// 回头客走原来的付款方式（店主 2026-12-02，「这个很重要」）：某位顾客上次用这条通道没付成，
 			// 他再回来时结账页给他店里原来的付款方式。默认开。
 			'fallback'      => 'yes',
+			// 钱包入口（店主 2026-12-02）：收银台嵌在别的网站里时，Stripe 按最外层网站的域名核对钱包资格，
+			// 我们店的域名不在收单方的 Stripe 账户里，所以内嵌框里不出现 Apple Pay / Google Pay。
+			// 开着：本站付款页在有钱包的设备上多一个入口，整页打开收单方页面（钱包在那里才出现）。默认开。
+			'wallet'        => 'yes',
 		);
 	}
 
@@ -88,6 +92,7 @@ final class Settings {
 			'embed'         => self::flag( $raw['embed'] ),
 			'replace'       => self::flag( $raw['replace'] ),
 			'fallback'      => self::flag( $raw['fallback'] ),
+			'wallet'        => self::flag( $raw['wallet'] ),
 		);
 	}
 
@@ -101,7 +106,7 @@ final class Settings {
 
 	/** 下发给店铺的展示策略：只有展示用的字段，没有任何商户参数。 */
 	public static function policy( int $site_id ): array {
-		$out = array( 'version' => 1, 'enabled' => false, 'title' => 'Credit card', 'description' => '', 'test_mode' => true, 'embed' => false, 'replace' => false, 'fallback' => false );
+		$out = array( 'version' => 1, 'enabled' => false, 'title' => 'Credit card', 'description' => '', 'test_mode' => true, 'embed' => false, 'replace' => false, 'fallback' => false, 'wallet' => false );
 		try { $config = self::load(); } catch ( \Throwable $error ) { return $out; }
 		$out['title'] = '' !== $config['title'] ? $config['title'] : 'Credit card';
 		$out['description'] = $config['description'];
@@ -109,6 +114,7 @@ final class Settings {
 		$out['embed'] = $config['embed'];
 		$out['replace'] = $config['replace'];
 		$out['fallback'] = $config['fallback'];
+		$out['wallet'] = $config['wallet'];
 		if ( ! self::authorized( $site_id ) ) { return $out; }
 		try { self::validate_enabled( $config ); } catch ( \Throwable $error ) { return $out; }
 		$out['enabled'] = true;
@@ -120,7 +126,7 @@ final class Settings {
 		$snapshot = self::snapshot();
 		self::guard_revision( $snapshot['revision'], $input['revision'] ?? null );
 		$candidate = $snapshot['raw'];
-		foreach ( array( 'enabled', 'all_sites', 'test_mode', 'embed', 'replace', 'fallback' ) as $key ) {
+		foreach ( array( 'enabled', 'all_sites', 'test_mode', 'embed', 'replace', 'fallback', 'wallet' ) as $key ) {
 			$candidate[ $key ] = ( array_key_exists( $key, $input ) && self::flag( $input[ $key ] ) ) ? 'yes' : 'no';
 		}
 		foreach ( array( 'title' => 120, 'description' => 1000 ) as $key => $limit ) {
