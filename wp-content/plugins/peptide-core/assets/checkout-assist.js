@@ -123,7 +123,9 @@
             if (bill[f]) draft.billing[f] = String(bill[f]);
         });
         const sig = JSON.stringify([draft.email, draft.shipping, draft.billing, draft.coupons, draft.note]);
-        if (sig === lastSaved || !(draft.email || Object.keys(draft.shipping).length || draft.coupons.length)) return;
+        // 只有国家（默认 US）不算填过：不然页面刚打开、还没恢复就把之前存的资料盖成空的（2026-12-02）。
+        const filled = Object.keys(draft.shipping).some(f => f !== 'country');
+        if (sig === lastSaved || !(draft.email || filled || draft.coupons.length)) return;
         lastSaved = sig;
         ls.set(draft);
     }
@@ -260,7 +262,7 @@
             mobileBar.innerHTML = '<div class="pc-mobile-paybar__meta"><strong class="pc-mobile-paybar__total"></strong><span class="pc-mobile-paybar__save"></span></div><button type="button" class="pc-mobile-paybar__btn"></button>';
             mobileBar.querySelector('.pc-mobile-paybar__btn').addEventListener('click', () => {
                 const targetBtn = document.querySelector('.wc-block-components-checkout-place-order-button');
-                if (targetBtn) targetBtn.click();
+                if (targetBtn) targetBtn.click(); // 下面 document 上的监听会接着处理“有没填的字段”。
             });
             document.body.appendChild(mobileBar);
         }
@@ -273,6 +275,21 @@
         }
         syncMobilePayBar(cart, btn);
     }
+
+    // 2026-12-02：点付款时有必填项没填，提示在屏幕外面，手机上看起来像“点了没反应”。
+    // 点完以后如果出现字段错误，滚到第一个错误的输入框并把光标放进去。
+    function revealFirstError() {
+        global.setTimeout(() => {
+            const err = document.querySelector('.wc-block-checkout .has-error input, .wc-block-checkout .has-error select, .wc-block-checkout .has-error textarea, .wc-block-checkout .wc-block-components-validation-error');
+            if (!err) return;
+            const field = err.matches('input, select, textarea') ? err : (err.closest('.wc-block-components-text-input, .wc-block-components-combobox, .wc-blocks-components-select, .wc-block-components-checkbox')?.querySelector('input, select, textarea') || err);
+            try { field.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (_) { field.scrollIntoView(); }
+            if (typeof field.focus === 'function') { try { field.focus({ preventScroll: true }); } catch (_) {} }
+        }, 250);
+    }
+    document.addEventListener('click', e => {
+        if (e.target?.closest?.('.wc-block-components-checkout-place-order-button')) revealFirstError();
+    }, true);
 
     function syncMobilePayBar(cart, btn) {
         if (!mobileBar) return;

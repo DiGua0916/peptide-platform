@@ -153,6 +153,15 @@ final class Manual_Orders {
 			wp_safe_redirect( wc_get_cart_url() );
 			exit;
 		}
+		// 2026-12-02：顾客从付款通道按“返回”或刷新时会重新打开这个链接。购物车已经是这条链接的 → 不重置、不清已填资料。
+		$active = self::active_cart();
+		if ( $active && (string) ( $active['token'] ?? '' ) === $token ) {
+			if ( is_checkout() ) {
+				return;
+			}
+			wp_safe_redirect( wc_get_checkout_url() );
+			exit;
+		}
 		WC()->session->set_customer_session_cookie( true );
 		WC()->cart->empty_cart();
 		WC()->cart->remove_coupons();
