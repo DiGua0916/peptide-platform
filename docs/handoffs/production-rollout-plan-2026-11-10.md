@@ -1224,3 +1224,14 @@
 - 发布后只读核对：总后台和各店都是 0.2.6；下发给李军店（站点 12）的策略 `enabled / embed / replace / fallback` 都是 true；李军店新访客看到的是 Credit card（本通道）| WALLET；识别用的订单查询在李军店真实数据上按邮箱 9.1 ms、按账号 2.3 ms；主站不变。主站 $1 测试单 12016 的付款页 200，带加载层、种了 cookie、`no-store`。
 - 到核对时为止，李军店还没有任何一张订单用本通道发起过付款（11:28 UTC 切换后约 40 分钟）。没有在李军的店下测试单。
 - 仍然没有的：内嵌页上一笔真实付款成功；「回到同一张订单用原来的方式付完」只验证到列表会显示原来的方式，没有实际付完。
+
+### 2026-12-02 15:55 UTC 李军店 sarnovea.com 开通收信（Cloudflare Email Routing，不是代码发布）
+- 所有者要求「开通李军的」，在内置浏览器里本人登录 Cloudflare（账号 Lrenersa646@gmail.com，帐户 46da31f2…），我在面板里操作。目标邮箱由所有者选定：Lrenersa646@gmail.com（该账号的登录邮箱，加上即显示「已验证」）。
+- 做了：
+  1. 目标地址：加 lrenersa646@gmail.com。
+  2. 路由规则：`orders@sarnovea.com` → 发送到 lrenersa646@gmail.com，已启用。「全收」规则保持「丢弃 / 未启用」没动。
+  3. 设置 → DNS 记录 →「添加缺失记录」：MX route1/2/3.mx.cloudflare.net（69/78/49）、TXT `cf2024-1._domainkey`（DKIM）、根域 SPF `v=spf1 include:_spf.mx.cloudflare.net ~all`。加之前核对过根域原来没有 SPF（只有 facebook-domain-verification），不会出现两条 SPF；`_dmarc` 仍是 `p=reject` 没动；发信用的 cf-bounce 子域记录没动。
+- 核对：1.1.1.1 查到 3 条 MX 和新 SPF；API 读 `email/routing` = `enabled:true, status:ready`。
+- 影响：顾客回复订单邮件不再退信，转到上面的 Gmail。店里新订单 / 取消 / 失败的管理员通知收件人本来就是 orders@sarnovea.com，以后也会进这个 Gmail。
+- 还没做：真实来信的端到端测试（等所有者往 orders@sarnovea.com 发一封）。其它 5 个店域名没动。总后台存的 Cloudflare 令牌仍没有 Email Routing 规则 / 地址权限。
+- 退回去：Cloudflare → sarnovea.com → 电子邮件路由 → 设置 → 禁用（会移除上面这些 Cloudflare 管理的 DNS 记录），回到原来的退信状态。
