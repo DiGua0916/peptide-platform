@@ -88,6 +88,17 @@ final class Cart_Links {
 		if ( ! WC()->cart || ! WC()->session ) {
 			return;
 		}
+		// 2026-12-02：结账页地址栏也是付款链接，顾客从付款通道按浏览器“返回”或刷新时会重新打开它。
+		// 购物车已经就是链接里的商品和优惠码 → 是同一个人回来了，不清购物车、不清已填的邮箱地址，直接显示。
+		$link = self::parse_items( $raw );
+		if ( $link && self::same_cart( $link, self::cart_map() ) && ! array_diff( $coupons, WC()->cart->get_applied_coupons() ) ) {
+			if ( is_cart() || is_checkout() ) {
+				return;
+			}
+			nocache_headers();
+			wp_safe_redirect( 'cart' === self::settings()['target'] ? wc_get_cart_url() : wc_get_checkout_url() );
+			exit;
+		}
 		WC()->session->set_customer_session_cookie( true );
 		WC()->cart->empty_cart();
 		self::clear_customer();
@@ -137,6 +148,44 @@ final class Cart_Links {
 			return;
 		}
 		self::clear_customer();
+	}
+
+	/**
+	 * 链接里的商品：ID => 数量（同一个 ID 写了几次就加起来；写错的跳过）。纯函数。
+	 *
+	 * @return array<int,int>
+	 */
+	public static function parse_items( string $raw ): array {
+		$out = array();
+		foreach ( array_slice( explode( ',', $raw ), 0, self::MAX_ITEMS ) as $part ) {
+			if ( preg_match( '/^(\d{1,10})(?:x(\d{1,3}))?$/', trim( $part ), $m ) ) {
+				$out[ (int) $m[1] ] = ( $out[ (int) $m[1] ] ?? 0 ) + max( 1, (int) ( $m[2] ?? 1 ) );
+			}
+		}
+		return $out;
+	}
+
+	/** 两份 ID => 数量 是不是一模一样（顺序不管）。纯函数。 */
+	public static function same_cart( array $a, array $b ): bool {
+		if ( ! $a || count( $a ) !== count( $b ) ) {
+			return false;
+		}
+		foreach ( $a as $id => $qty ) {
+			if ( (int) ( $b[ $id ] ?? 0 ) !== (int) $qty ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** 现在购物车里的商品：规格 ID（没有规格用商品 ID）=> 数量，和地址栏链接里写的 ID 一致。 */
+	private static function cart_map(): array {
+		$out = array();
+		foreach ( WC()->cart->get_cart() as $item ) {
+			$id         = (int) ( ! empty( $item['variation_id'] ) ? $item['variation_id'] : ( $item['product_id'] ?? 0 ) );
+			$out[ $id ] = ( $out[ $id ] ?? 0 ) + (int) ( $item['quantity'] ?? 0 );
+		}
+		return $out;
 	}
 
 	private static function clear_customer(): void {
