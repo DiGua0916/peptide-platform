@@ -140,6 +140,33 @@ def pick_product(store):
     return None, None
 
 
+def required_extra_fields(cart):
+    """结账页上别的插件加的必填项，例如主站 2026-11-30 起的「18+ / 仅供研究」勾选（vc-cro/ruo-confirm）。
+
+    顾客在页面上要勾它才能下单；测试单不带它，结账接口直接拒掉（HTTP 400 Missing parameter(s): additional_fields），
+    发布就会在试点店被误判回滚（2026-12-02 第一次遇到）。这里不写死字段名：从购物车接口自己的索引里读出结账这条路由
+    哪些是必填，布尔型填 True、有固定选项的取第一个、其余和测试单别的栏位一样填 "1"。
+    （用索引不用 OPTIONS：主站的 nginx 对 /?rest_route=… 的 OPTIONS 直接回 405。）
+    店里没有这类字段，或者索引读不出来，就返回空，和以前完全一样。"""
+    status, text, _ = http(cart.api)
+    try:
+        routes = json.loads(text).get("routes", {}) if status == 200 else {}
+    except (ValueError, AttributeError):
+        return {}
+    route = routes.get("/wc/store/v1/checkout") if isinstance(routes, dict) else None
+    fields = {}
+    for endpoint in (route or {}).get("endpoints", []):
+        if not isinstance(endpoint, dict) or "POST" not in endpoint.get("methods", []):
+            continue
+        spec = (endpoint.get("args") or {}).get("additional_fields") or {}
+        for key, rule in (spec.get("properties") or {}).items():
+            if not isinstance(rule, dict) or not rule.get("required"):
+                continue
+            options = rule.get("enum") or []
+            fields[key] = options[0] if options else (True if rule.get("type") == "boolean" else "1")
+    return fields
+
+
 def quick(store, management):
     page(store, "/", "首页 200、没有报错、有“仅供研究”声明", need_statement=True)
     product, _ = pick_product(store)
@@ -185,7 +212,12 @@ def full(store, management, gateway):
     if not method:
         return
     total = cart.cart.get("totals", {}).get("total_price")
-    status, data = cart.call("POST", "/checkout", {"billing_address": billing, "shipping_address": test, "payment_method": method, "customer_note": "prod-check " + time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())})
+    payload = {"billing_address": billing, "shipping_address": test, "payment_method": method, "customer_note": "prod-check " + time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())}
+    extra = required_extra_fields(cart)
+    if extra:
+        payload["additional_fields"] = extra
+        print(f"     结账页另有必填项，测试单照填：{json.dumps(extra, ensure_ascii=False)}")
+    status, data = cart.call("POST", "/checkout", payload)
     order = int(data.get("order_id", 0)) if isinstance(data, dict) else 0
     if not check("测试单下单成功", status == 200 and order > 0, f"HTTP {status} {str(data)[:240]}"):
         return
