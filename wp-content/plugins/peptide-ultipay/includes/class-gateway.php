@@ -44,6 +44,9 @@ final class Gateway extends \WC_Payment_Gateway {
 	/** 开着就把顾客留在本站的付款页（收银台嵌在里面）；关掉就是原来的直接跳转。 */
 	public function is_embedded(): bool { return true === ( $this->policy['embed'] ?? false ); }
 
+	/** 开着就顶替这家店里同名的原付款方式（见 Replace）。 */
+	public function replaces_same_title(): bool { return true === ( $this->policy['replace'] ?? false ); }
+
 	public function admin_options() {
 		echo '<h2>Ultipay</h2><p>'
 			. esc_html( '这个付款方式由总后台统一管理。商户配置、收款开关、授权店铺和交易记录都在总后台的「Ultipay 收款」页面。' )

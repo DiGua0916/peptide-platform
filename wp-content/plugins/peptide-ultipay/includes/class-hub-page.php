@@ -180,6 +180,8 @@ final class Hub_Page {
 						<label class="pcp-field is-wide"><span>付款说明</span>
 							<textarea name="description" rows="2" maxlength="1000"><?php echo esc_textarea( (string) $raw['description'] ); ?></textarea></label>
 					</div>
+					<div class="vcu-opt vcu-opt--after"><label class="pcp-check"><input type="checkbox" name="replace" value="yes" <?php checked( Settings::flag( $raw['replace'] ) ); ?>> 顶替同名的付款方式（不在结账页多出一项）</label>
+						<p class="pcp-hint">勾上后：授权店铺里名称和上面<strong>完全相同</strong>的原付款方式不再显示，这个通道排在它原来的位置。比如名称填 Credit card，顾客看到的还是原来那一项 Credit card，只是换成走这个通道。这个通道在某家店不可用时，那家店原来的付款方式自动显示回来。</p></div>
 				</section>
 
 				<section class="pcp-card">

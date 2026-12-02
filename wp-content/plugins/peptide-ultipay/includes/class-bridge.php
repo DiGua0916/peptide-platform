@@ -17,6 +17,25 @@ final class Bridge {
 
 	public static function register_hooks(): void {
 		add_action( 'rest_api_init', array( self::class, 'routes' ) );
+		// 100：排在各家自己往列表里加减付款方式之后。
+		add_filter( 'woocommerce_available_payment_gateways', array( self::class, 'replace_same_title' ), 100 );
+	}
+
+	/**
+	 * 同名顶替（总后台开关）：本通道在这家店可用时，把名称相同的原付款方式从结账页拿掉，自己排到它的位置。
+	 * 本通道不可用时它不在这个列表里，这里什么都不做，原来的付款方式照常显示。
+	 */
+	public static function replace_same_title( $gateways ) {
+		if ( ! is_array( $gateways ) || ! isset( $gateways[ Gateway::ID ] ) ) { return $gateways; }
+		$own = $gateways[ Gateway::ID ];
+		if ( ! $own instanceof Gateway || ! $own->replaces_same_title() ) { return $gateways; }
+		$titles = array();
+		foreach ( $gateways as $id => $gateway ) {
+			$titles[ (string) $id ] = is_object( $gateway ) && method_exists( $gateway, 'get_title' ) ? wp_strip_all_tags( (string) $gateway->get_title() ) : '';
+		}
+		$out = array();
+		foreach ( Replace::order( $titles, Gateway::ID ) as $id ) { $out[ $id ] = $gateways[ $id ]; }
+		return $out;
 	}
 
 	/** @return array{url:string,key:string,uuid:string} */
@@ -57,9 +76,9 @@ final class Bridge {
 			|| ! is_string( $data['description'] ?? null ) || mb_strlen( $data['description'] ) > 1000 ) {
 			throw new Protocol_Error( 'hub_policy_invalid', 503 );
 		}
-		// embed 是后加的字段：总后台还没发新版时它不在报文里，当成关掉，退回原来的直接跳转。
+		// embed、replace 是后加的字段：总后台还没发新版时它们不在报文里，一律当成关掉。
 		return array( 'version' => 1, 'enabled' => $data['enabled'], 'title' => $data['title'], 'description' => $data['description'],
-			'test_mode' => $data['test_mode'], 'embed' => true === ( $data['embed'] ?? null ) );
+			'test_mode' => $data['test_mode'], 'embed' => true === ( $data['embed'] ?? null ), 'replace' => true === ( $data['replace'] ?? null ) );
 	}
 
 	/**

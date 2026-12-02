@@ -19,6 +19,7 @@ body.pchq-workspace .vcu .pcp-field code{font-size:12px}
 body.pchq-workspace .vcu .vcu-opts{display:flex;flex-direction:column;gap:14px}
 body.pchq-workspace .vcu .vcu-opt .pcp-check{font-weight:600}
 body.pchq-workspace .vcu .vcu-opt .pcp-hint{margin:2px 0 0 24px;max-width:75ch}
+body.pchq-workspace .vcu .vcu-opt--after{margin-top:16px}
 
 /* 授权店铺 */
 body.pchq-workspace .vcu .vcu-sites{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px;margin:14px 0 0;padding:0;list-style:none}

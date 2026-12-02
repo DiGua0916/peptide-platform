@@ -48,7 +48,20 @@ final class Blocks extends AbstractPaymentMethodType {
 			'description' => $this->text( $this->gateway->get_description() ),
 			'test_mode'   => $this->gateway->is_test_mode(),
 			'supports'    => $this->get_supported_features(),
+			'payment_icons' => self::icons(),
 		);
+	}
+
+	/**
+	 * 名称后面的卡组织图标。固定这四个（收单方收银台都支持），和店铺原来的 Credit card 一样的排法；
+	 * 图标文件是本插件自己带的一份，不引用别的插件的文件。
+	 */
+	private static function icons(): array {
+		$out = array();
+		foreach ( array( 'american_express' => 'American Express', 'mastercard' => 'Mastercard', 'visa' => 'Visa', 'discover' => 'Discover' ) as $id => $label ) {
+			$out[] = array( 'id' => $id, 'label' => $label, 'url' => plugins_url( 'assets/payment-icons/' . $id . '.svg', VC_ULTIPAY_FILE ) );
+		}
+		return $out;
 	}
 
 	private function text( $value ): string {
