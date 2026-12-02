@@ -374,7 +374,7 @@ document.getElementById("root") && createRoot(root).render(<StrictMode><vmt/></S
 
 店主问这条通道支不支持 Apple Pay / Google Pay。结论：**现在没有。内嵌付款页下 Google Pay 出不来，Apple Pay 要收单方配合才可能出来。**
 
-- 接入指南（`ultipay-API.md`）全文没有提钱包。
+- **两份对接文档都通读过，都没有提 Apple Pay / Google Pay，也没有「钱包」「支付方式」这类字样或参数**：接入指南（`ultipay-API.md`，715 行）和《Ultipay收银台系统使用说明书 V2.0》（docx，纯文字、没有图片）。请款接口的 13 个字段里没有选付款方式的字段，回调里也没有；买家用什么付是在上游收银台页面上定的。文档里出现的付款工具只有卡：说明书的「卡号后四位」，`测试.md` 的 Visa / Mastercard / American Express 测试卡。（12-02 第一次回答时只查了接入指南，说明书是店主追问后补查的，结论不变。）
 - 收银台（`checkout-v3` 0.0.605）给本商户的付款方式只有三项：Credit or Debit Card、Direct Debit（+$2.00）、Wire Transfer。12-02 用 s0001 的 $1 测试单 12016 的收银台链接打开核对，停在访客那一步，没有填任何东西。
 - 卡表单是 Stripe Payment Element：`paymentMethodTypes:["card"]`，没有传 `wallets`（Stripe 默认「能显示就显示」），脚本里也没有 Express Checkout / Payment Request 按钮，没有 `applePay` / `googlePay` 字样。所以钱包只可能作为卡表单里多出来的一项出现，前提是收单方的 Stripe 账户开了钱包并登记了域名。他们走 Connect（`getStripeRouting()` 返回 `publishableKey` + `connectedAccount`）；按 Stripe 文档，直连扣款时域名要按每个 connected account 用 API 登记。
 - **他们到底开没开，从外面看不到**：Stripe 只在顾客过了访客那一步、点开卡之后才加载。要确认只能过那一步去看（iPhone 上看 Apple Pay），或者直接问他们。
