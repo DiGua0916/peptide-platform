@@ -226,7 +226,7 @@
 		root.querySelector('[data-mo-ship][value="' + (custom ? 'custom' : 'store') + '"]').checked = true;
 		$('[data-mo-ship-custom]').hidden = !custom;
 		$('[data-mo-ship-label]').value = st.ship_label || 'Shipping';
-		$('[data-mo-ship-amount]').value = st.ship_amount || 0;
+		$('[data-mo-ship-amount]').value = custom ? (st.ship_amount || 0) : ''; // 带入的内容不是自定义运费时金额空着：改选自定义也要自己填
 		restoreNote = st.note || '';
 		picked = (st.promo_ids || []).map(Number); swFirst.checked = !!st.first_order;
 		$('[data-mo-days]').value = String(st.days || 30);
