@@ -1272,3 +1272,16 @@
   - 没验证：真实的刷卡被拒之后弹窗的时机（没有可用的失败订单，状态是在浏览器里模拟的）；子店页面没有访问（子店不做测试），只核对了文件和域名取到的脚本。
 - 注意：维护 vc-cro 的人下次整目录更新会把这一处盖回去，更新前要把补丁带上。
 - 退回去：把备份目录里的 `vc-cro-module7.js.sXXXX` 拷回各店原位置即可。
+
+### 2026-12-03 15:49 UTC dalhoben.com（芒果店 s0010）开通 Cloudflare 收信（所有者本人在 Cloudflare 控制台手工操作；不是 vc-release 发布）
+- 所有者 12-03 在主会话说「我现在要开通芒果的回复」，转发邮箱选的是 `a3363698991@163.com`。
+- dalhoben.com 的区不在李军店那个 Cloudflare 账号里，在 `A3363698991@163.com's Account`（账号 `45793cd0…`，区 `1798a754…`）。这个账号用邮箱加密码登录，内置浏览器过不了登录页的人机验证，所以由所有者按会话给的步骤在自己的浏览器里操作。本会话没有改 Cloudflare 上的任何东西，只做了只读核对。
+- 改动（所有者操作）：加目标地址；接入域名，Cloudflare 自动加了根域 3 条 MX（`route1/2/3.mx.cloudflare.net`，优先级 85 / 41 / 30）、根域 SPF `v=spf1 include:_spf.mx.cloudflare.net ~all`、`cf2024-1._domainkey` DKIM；建路由规则 `orders@dalhoben.com` → 发送到电子邮件。
+- 没动：`_dmarc`（`p=reject`）、`cf-bounce.*`（店铺发信用）、`facebook-domain-verification`。
+- 核对（15:50 UTC，只读）：
+  - 总后台令牌读 `email/routing`：`enabled=true`、`status=ready`（改动时间 15:49:25Z；15:45 时还是 `unconfigured`）。上面 5 条记录都在。
+  - 1.1.1.1 和 8.8.8.8 都解析得到 MX、SPF、DKIM。
+  - 对 `route1.mx.cloudflare.net` 做 SMTP 收件人探测（只到 RCPT，不发信）：`orders@dalhoben.com` 返回 250；随机不存在的地址返回 550 `Address does not exist`。说明规则在生效，catch-all 没有放开。
+- 没验证：令牌读不到路由规则和目标地址（Authentication error），所以「目标是不是 `a3363698991@163.com`、是否已验证」没有从接口确认；还没有真实来信，163 邮箱是进收件箱还是垃圾箱未知。
+- 退回：Cloudflare → 电子邮件路由 → dalhoben.com → 设置 → 禁用。
+- 后续：后台收件箱（peptide-core 0.34.28 / peptide-hq 0.5.7，12-03 还没上线）上线后，要在同一个 Cloudflare 账号里建 Worker 并把规则改成「发送到 Worker」，同样要所有者手工操作。
