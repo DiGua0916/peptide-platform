@@ -1285,3 +1285,30 @@
 - 没验证：令牌读不到路由规则和目标地址（Authentication error），所以「目标是不是 `a3363698991@163.com`、是否已验证」没有从接口确认；还没有真实来信，163 邮箱是进收件箱还是垃圾箱未知。
 - 退回：Cloudflare → 电子邮件路由 → dalhoben.com → 设置 → 禁用。
 - 后续：后台收件箱（peptide-core 0.34.28 / peptide-hq 0.5.7，12-03 还没上线）上线后，要在同一个 Cloudflare 账号里建 Worker 并把规则改成「发送到 Worker」，同样要所有者手工操作。
+
+### 2026-12-03 16:42 UTC 店铺后台收件箱（peptide-core 0.34.28、peptide-hq 0.5.7）（vc-release 2026.12.03-1637，成功；之前两次在 s0001 自动回滚）
+- 所有者 12-03 在站点会话：「吧收信箱写出来，切入进去先」，随后定了新规矩「以后东西都别再f1发了……以后每个窗口的内容自己发自己的」，并说已在 F1 那边确认过这次发布。F1 的 #37（2026.12.03-1624，提交 dd09702c，自带的 `tools/deployment-nobridge`）在 s0001 回滚后按约定不再重试，交给站点会话。本条三次运行都是站点会话用主线的 `tools/deployment/vc-release go --fast` 跑的，操作者「站点会话」。
+- 发的内容：主线 a576a18f + 拣入 53c95f41 = `d15243cb`（只多出 peptide-core / peptide-hq 的 11 个收件箱文件和 `docs/handoffs/store-inbox.md`），之后加了一条只改验收脚本的提交 `2a94fcd4`。没有用 F1 的 `claude/release-inbox-1202`：那个分支里的 peptide-ultipay 是 0.2.6，主线和线上是 0.2.7（F1 的工具不打包 ultipay 所以它自己发不会降级，但主线工具会）。core / hq 的代码和 F1 当天沙盒 `sb-inbox-1203b`（54 过 / 0 败 / 3 跳过）跑的那份逐字节相同，所以没有再跑沙盒。发布前 `vc-release check`：15 份副本、0 个文件不一致。
+- 第一次，#38（2026.12.03-1632，`d15243cb`，未完成）：
+  - 测试单订单号（店内编号）：12037，金额 11890（分），付款方式 pc_panapay_68fd702dbfb5274393ecbd580f9014fe。它会留在店里，状态待付款。
+  - 失败：FAIL 付款页能打开　HTTP 422 `https://pleasantsight-lux.com/pay/pay/index.php?…`；FAIL 付款页上有刷卡框。
+  - 已回滚 s0001（7 秒）。没有动的：s0006–s0010、templates、hq。
+  - 原因：总后台里老通道 Credit card（68fd）当天被改成 `display=redirect`（配置 revision 39），验收单不再停在本站的内嵌付款页，而是直接走到支付方的刷卡页；对方从 11-25 起不接受收件信息全填 1 的订单，回 422「Could not open this order」。和收件箱无关。
+  - 处理：`2a94fcd4` 给 `tools/deployment/prod_check.py` 加一条规则——最后落在第三方主机、HTTP 422、正文是这句话时，「付款页能打开」记为跳过；别的状态码和正文照旧判失败。用保存下来的那张 422 页面和 4 种反例本机核过。
+- 第二次，#39（2026.12.03-1635，`2a94fcd4`，未完成）：
+  - 失败：[web] 发布后出现 3 条 PHP 致命错误：`Class "PeptideCore\Tracking\Carts" not found` 1 条、`Class "PeptideCore\Tracking\Funnel_Guard" not found` 2 条，都在 `class-tracker.php:58–59`，时间都是 16:36:48 UTC。
+  - 已回滚 s0001（6 秒）。没有动的：s0006–s0010、templates、hq。
+  - 原因：这是换目录的那一秒。发布代理用两次 rename 换目录（旧的挪走、新的就位），中间有极短的空档，正好在引导中的请求找不到类文件。这两个文件新旧版本都有，同一份包在 #38 里过了这一步。没有改任何东西，直接重跑。
+- 第三次，#40（2026.12.03-1637，`2a94fcd4`，成功）：
+  - 测试单订单号（店内编号）：12038，金额 11890（分），付款方式 pc_panapay_68fd702dbfb5274393ecbd580f9014fe。它会留在店里，状态待付款。
+  - 收款回写（s0001/admin）：PASS 签名和支付库都正常（HTTP 400，探测事件按预期被拒）
+  - 收款回写（s0006/admin）：PASS 签名和支付库都正常（HTTP 400，探测事件按预期被拒）
+  - 收款回写（s0007/admin）：PASS 签名和支付库都正常（HTTP 400，探测事件按预期被拒）
+  - 收款回写（s0008/admin）：PASS 签名和支付库都正常（HTTP 400，探测事件按预期被拒）
+  - 收款回写（s0009/admin）：PASS 签名和支付库都正常（HTTP 400，探测事件按预期被拒）
+  - 收款回写（s0010/admin）：PASS 签名和支付库都正常（HTTP 400，探测事件按预期被拒）
+  - 发布完成：2026.12.03-1637，提交 2a94fcd，15 份副本全部一致，用时 268 秒
+- 发布之后只读核对（16:47 UTC）：6 家店 peptide-core 0.34.28、peptide-ultipay 仍是 0.2.7；每家店 `PeptideCore\Mail_Inbox`、`Admin\Inbox_Page` 两个类在、`peptide/v1/inbox/receive` 路由已注册、首页 200；主站换版后 0 条致命错误，`/cart/`、`/checkout/` 200；总后台 peptide-hq 0.5.7。
+- 留在主站的测试单：12036（F1 的 #37，vc_ultipay）、12037、12038（老通道 Credit card），都是待付款，没有付款，没有动它们。
+- 没有验的：后台「邮件 → 收件箱」页面在真实浏览器里的样子（要所有者登录店铺后台）；真实的 Cloudflare Worker 送信（接线之后验）。
+- 退回：`tools/deployment/vc-release rollback 2026.12.03-1637 --owner-confirmed`。收件箱在没配密钥之前不收信、不建表，页面只多一个菜单项。
