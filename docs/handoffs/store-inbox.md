@@ -4,7 +4,7 @@
 
 ## 怎么进来
 顾客 → Cloudflare Email Routing（店铺域名 MX）→ Email Worker（代码由店铺后台「邮件 → 收件箱 → 收件设置」生成，带本店密钥）
-→ 先 `message.forward()` 到店主邮箱（可选）→ 再把原始邮件 POST 到 `{home}/wp-json/peptide/v1/inbox/receive`。
+→ 先 `message.forward()` 到店主邮箱（可选）→ 再把原始邮件 POST 到 `{顾客看到的域名}/wp-admin/admin-ajax.php?action=pc_inbox_receive`（0.34.29 起；`/wp-json/peptide/v1/inbox/receive` 还在，验签和入库是同一段代码）。
 签名：`HMAC-SHA256(密钥, 时间戳 + "\n" + sha256hex(正文))`，头 `X-PC-Inbox-Time` / `X-PC-Inbox-Sign`；超过 10 分钟或签名不对 403。
 本店自己的发信地址发来的（新订单 / 取消 / 失败通知）只转发不入库。
 
@@ -30,3 +30,8 @@
 3. 电子邮件路由 → 路由规则：orders@sarnovea.com 改成「发送到 Worker」。
 4. 自己发一封到 orders@sarnovea.com，看后台收件箱和 Gmail 都到了。
 退回：路由规则改回「发送到电子邮件 → lrenersa646@gmail.com」。
+
+## 0.34.29：送信地址改走 admin-ajax（2026-12-03）
+0.34.28 上线后在李军店接线时发现：`/wp-json/` 经 Cloudflare 访问一律回空的 404，直连源站是 200。原因是店里的区域路由插件（`wp-regional-layout-optimizer`，不是我们的代码，主站、s0006、s0008、s0010 开着）把 `/wp-json/` 对非顾客访问隐藏了；后台管理地址 `sXXXX.vialcoveresearch.com` 上也一样。Worker 的请求过不去。
+没有动那个插件。改法：收件多一个入口 `admin-ajax.php?action=pc_inbox_receive`（未登录也能到，靠签名），`Mail_Inbox::endpoint()` 改成「公开域名 + 这个入口」，所以收件设置页生成的 Worker 代码直接就是能通的地址。6 家店从外网 POST `admin-ajax.php` 都到得了 WordPress（未知 action 回 400 `0`）。
+沙盒实测（文件手工放进 sandbox shop，备份在 `/srv/vialcove-sandbox/tmp/inbox-ajax-backup-20261203/`）：签名正确 200 入库；同一封再送回同一个 id；错签名 / 无签名 403；GET 405；老的 REST 入口照常。`tests/mail-inbox-pure.php` 54 项。

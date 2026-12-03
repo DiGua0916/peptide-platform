@@ -114,6 +114,10 @@ check( 'worker has forward', str_contains( $js, '"forward":"owner@gmail.com"' ) 
 check( 'worker signs time + newline + body digest', str_contains( $js, "time + '\\n' + digest" ) );
 check( 'worker export email handler', str_contains( $js, 'async email(message, env, ctx)' ) );
 check( 'worker stops on 403', str_contains( $js, 'res.status === 403' ) );
+// 5b. 送信地址不走 /wp-json/（区域路由插件会把它回 404）
+check( 'ajax endpoint', 'https://www.sarnovea.com/wp-admin/admin-ajax.php?action=pc_inbox_receive' === Mail_Inbox::ajax_endpoint( 'https://www.sarnovea.com' ) );
+check( 'ajax endpoint trailing slash', 'https://www.sarnovea.com/wp-admin/admin-ajax.php?action=pc_inbox_receive' === Mail_Inbox::ajax_endpoint( 'https://www.sarnovea.com/' ) );
+check( 'ajax endpoint avoids wp-json', ! str_contains( Mail_Inbox::ajax_endpoint( 'https://x' ), 'wp-json' ) );
 $js2 = Mail_Inbox::worker_script( 'https://x/y', $secret, '' );
 check( 'worker empty forward', str_contains( $js2, '"forward":""' ) );
 

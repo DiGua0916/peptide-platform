@@ -28,6 +28,7 @@ final class Mail_Inbox {
 	public const FORWARD_OPTION = 'pc_inbox_forward';
 	public const LAST_OPTION   = 'pc_inbox_last';
 	public const ROUTE         = '/inbox/receive';
+	public const AJAX_ACTION   = 'pc_inbox_receive';
 	public const MAX_BYTES     = 10485760; // Cloudflare Email Routing 单封上限 25 MB；超过 10 MB 的多半是大附件，正文照样能取到前面的部分。
 	public const KEEP_DAYS     = 365;
 	public const STATUSES      = array( 'unread', 'read', 'replied', 'archived' );
@@ -39,6 +40,10 @@ final class Mail_Inbox {
 
 	public static function register_hooks(): void {
 		add_action( 'rest_api_init', array( self::class, 'routes' ) );
+		// 第二个入口（0.34.29）：有的店开着区域路由插件，它把 /wp-json/ 对非顾客访问一律回 404，Worker 送不进来；
+		// admin-ajax.php 不在它的范围里。两个入口验签和入库是同一段代码。
+		add_action( 'wp_ajax_nopriv_' . self::AJAX_ACTION, array( self::class, 'receive_ajax' ) );
+		add_action( 'wp_ajax_' . self::AJAX_ACTION, array( self::class, 'receive_ajax' ) );
 	}
 
 	public static function install(): void {
@@ -136,32 +141,74 @@ final class Mail_Inbox {
 	}
 
 	public static function receive( \WP_REST_Request $request ) {
-		$body = (string) $request->get_body();
-		if ( ! self::verify( self::secret(), (string) $request->get_header( 'x_pc_inbox_time' ), (string) $request->get_header( 'x_pc_inbox_sign' ), $body, time() ) ) {
-			return new \WP_Error( 'pc_inbox_sign', 'Forbidden.', array( 'status' => 403 ) );
+		list( $status, $data ) = self::accept(
+			(string) $request->get_body(),
+			(string) $request->get_header( 'x_pc_inbox_time' ),
+			(string) $request->get_header( 'x_pc_inbox_sign' ),
+			(string) $request->get_header( 'x_pc_inbox_from' ),
+			(string) $request->get_header( 'x_pc_inbox_to' )
+		);
+		if ( $status >= 400 ) {
+			return new \WP_Error( (string) $data['code'], (string) $data['message'], array( 'status' => $status ) );
+		}
+		return rest_ensure_response( $data );
+	}
+
+	/** admin-ajax.php?action=pc_inbox_receive：和上面同一套验签、同一套入库，只是不走 /wp-json/。 */
+	public static function receive_ajax(): void {
+		nocache_headers();
+		if ( 'POST' !== strtoupper( (string) ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) ) {
+			wp_send_json( array( 'code' => 'pc_inbox_method', 'message' => 'Method not allowed.' ), 405 );
+		}
+		// 没验签之前不把超大的请求体读进内存。
+		if ( (int) ( $_SERVER['CONTENT_LENGTH'] ?? 0 ) > 3 * self::MAX_BYTES ) {
+			wp_send_json( array( 'code' => 'pc_inbox_large', 'message' => 'Message too large.' ), 413 );
+		}
+		$header = static function ( string $key ): string {
+			return isset( $_SERVER[ $key ] ) && is_string( $_SERVER[ $key ] ) ? (string) wp_unslash( $_SERVER[ $key ] ) : '';
+		};
+		$body = file_get_contents( 'php://input' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		list( $status, $data ) = self::accept(
+			is_string( $body ) ? $body : '',
+			$header( 'HTTP_X_PC_INBOX_TIME' ),
+			$header( 'HTTP_X_PC_INBOX_SIGN' ),
+			$header( 'HTTP_X_PC_INBOX_FROM' ),
+			$header( 'HTTP_X_PC_INBOX_TO' )
+		);
+		wp_send_json( $data, $status );
+	}
+
+	/**
+	 * 两个入口共用：验签 → 解析 → 入库。
+	 *
+	 * @return array{0:int,1:array<string,mixed>} HTTP 状态码和要回给 Worker 的内容。
+	 */
+	public static function accept( string $body, string $time, string $sign, string $from, string $to ): array {
+		if ( ! self::verify( self::secret(), $time, $sign, $body, time() ) ) {
+			return array( 403, array( 'code' => 'pc_inbox_sign', 'message' => 'Forbidden.' ) );
 		}
 		if ( '' === $body ) {
-			return new \WP_Error( 'pc_inbox_empty', 'Empty message.', array( 'status' => 400 ) );
+			return array( 400, array( 'code' => 'pc_inbox_empty', 'message' => 'Empty message.' ) );
 		}
 		if ( ! self::ready() ) {
-			return new \WP_Error( 'pc_inbox_db', 'Inbox storage unavailable.', array( 'status' => 503 ) );
+			return array( 503, array( 'code' => 'pc_inbox_db', 'message' => 'Inbox storage unavailable.' ) );
 		}
 		$size = strlen( $body );
 		if ( $size > self::MAX_BYTES ) {
 			$body = substr( $body, 0, self::MAX_BYTES );
 		}
 		$envelope = array(
-			'from' => strtolower( sanitize_email( (string) $request->get_header( 'x_pc_inbox_from' ) ) ),
-			'to'   => strtolower( sanitize_email( (string) $request->get_header( 'x_pc_inbox_to' ) ) ),
+			'from' => strtolower( sanitize_email( $from ) ),
+			'to'   => strtolower( sanitize_email( $to ) ),
 		);
 		$parsed = Mime_Parser::parse( $body );
 		// 店里自己发给 orders@ 的通知（新订单、取消、失败）也会经过这里：只转发，不进收件箱。
 		if ( self::is_own( $parsed['from_email'], (string) get_option( 'woocommerce_email_from_address', '' ) ) ) {
-			return rest_ensure_response( array( 'ok' => true, 'skipped' => 'own' ) );
+			return array( 200, array( 'ok' => true, 'skipped' => 'own' ) );
 		}
 		$id = self::store( $parsed, $envelope, $size );
 		update_option( self::LAST_OPTION, array( 'at' => time(), 'id' => $id ), false );
-		return rest_ensure_response( array( 'ok' => true, 'id' => $id ) );
+		return array( 200, array( 'ok' => true, 'id' => $id ) );
 	}
 
 	/** 纯函数：发件人就是本店自己的发信地址。 */
@@ -343,8 +390,15 @@ final class Mail_Inbox {
 
 	// ---------- Worker 代码 ----------
 
+	/** Worker 送信的地址：永远是顾客看到的那个域名（后台管理地址不对外），走 admin-ajax。 */
 	public static function endpoint(): string {
-		return rest_url( 'peptide/v1' . self::ROUTE );
+		$base = class_exists( Management_Host::class ) && Management_Host::enabled() ? Management_Host::public_url() : home_url( '/' );
+		return self::ajax_endpoint( (string) $base );
+	}
+
+	/** 纯函数。 */
+	public static function ajax_endpoint( string $base ): string {
+		return rtrim( $base, '/' ) . '/wp-admin/admin-ajax.php?action=' . self::AJAX_ACTION;
 	}
 
 	/** 收件设置页给出的 Cloudflare Email Worker 代码（密钥写在里面，只给店铺管理员看）。纯函数。 */
