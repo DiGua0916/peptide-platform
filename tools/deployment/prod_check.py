@@ -35,6 +35,8 @@ CARD_FORM = re.compile(r"card[\s_-]?(number|no)|cardnumber|cc-number|卡号|name
 APP_SHELL = re.compile(r"<div[^>]+id=[\"'](root|app|__next)[\"']", re.I)
 # 支付方自己的页面挡住了自动访问（人机验证）。脚本绝不去绕过它，遇到就把这一步记为跳过。
 CHALLENGE = re.compile(r"challenge-platform|Just a moment|Enable JavaScript and cookies to continue|Attention Required", re.I)
+# 支付方的页面打开了，但不接受测试单的假地址（收件信息全填“1”），回 HTTP 422 和这句话。真实地址的订单会出刷卡框。
+REFUSED_TEST_ORDER = re.compile(r"Could not open this order", re.I)
 UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 vialcove-prod-check"
 RESULTS = []
 
@@ -247,6 +249,14 @@ def full(store, management, gateway):
             # 2026-12-02：WALLET 跳到支付方的收银台（checkout-v2.futurepay.global），那个页面对脚本访问出人机验证（Cloudflare，HTTP 403）。
             # 不绕过。到这里已经确认：下单成功、通道给了付款地址、付款地址把人带到了支付方的收银台。页面本身看不了，记为跳过。
             record("SKIP", "付款页能打开", f"{host} 要求人机验证（HTTP {status}），脚本不绕过；跳转到支付方收银台这一步是通的")
+            record("SKIP", "填卡付款", "按规定不填卡、不付款")
+            return
+        if method != "cod" and host != own and status == 422 and REFUSED_TEST_ORDER.search(body):
+            # 2026-12-03：老通道 Credit card 在总后台改成了整页跳转（以前是内嵌在本站付款页里，脚本看到的是本站那一页）。
+            # 支付方的刷卡页从 2026-11-25 起就不接受假地址的订单，回 422「Could not open this order」；测试单必须全填“1”，所以每次都会撞上。
+            # 到这里已经确认：下单成功、通道给了付款地址、付款地址把人带到了支付方的页面并且对方有响应。刷卡框本身看不了，记为跳过。
+            # 只认这一种回应：别的状态码、别的正文（对方宕机、地址失效）照旧判失败。
+            record("SKIP", "付款页能打开", f"{host} 不接受测试单的假地址（HTTP 422 Could not open this order），真实订单不受影响；跳转到支付方刷卡页这一步是通的")
             record("SKIP", "填卡付款", "按规定不填卡、不付款")
             return
         check("付款页能打开", status == 200 and not PHP_ERROR.search(body), f"HTTP {status} {chain[-1][:100]}")
