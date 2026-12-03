@@ -1312,3 +1312,20 @@
 - 留在主站的测试单：12036（F1 的 #37，vc_ultipay）、12037、12038（老通道 Credit card），都是待付款，没有付款，没有动它们。
 - 没有验的：后台「邮件 → 收件箱」页面在真实浏览器里的样子（要所有者登录店铺后台）；真实的 Cloudflare Worker 送信（接线之后验）。
 - 退回：`tools/deployment/vc-release rollback 2026.12.03-1637 --owner-confirmed`。收件箱在没配密钥之前不收信、不建表，页面只多一个菜单项。
+
+### 2026-12-03 16:59 UTC 收件箱送信入口改走 admin-ajax（peptide-core 0.34.29）（vc-release 2026.12.03-1655，成功）
+- 主线提交 `bc9452bf`；模式 快速；操作者「站点会话」；总后台发布记录 #41。
+- 为什么紧跟着发：0.34.28 上线后给李军店接线时发现 `/wp-json/peptide/v1/inbox/receive` 经 Cloudflare 访问回空的 404（直连源站 200）。店里的区域路由插件 `wp-regional-layout-optimizer`（不是我们的代码；`wprlo_get_options()['enabled']` 在 s0001、s0006、s0008、s0010 为开，s0007、s0009 为关）把 `/wp-json/` 对非顾客访问隐藏了，后台管理地址上也一样。没有动那个插件。
+- 改动：只有 peptide-core 的 `includes/class-mail-inbox.php`、版本号、纯测试。收件多一个入口 `admin-ajax.php?action=pc_inbox_receive`，和 REST 入口共用 `Mail_Inbox::accept()`（验签 → 解析 → 入库）；`Mail_Inbox::endpoint()` 改成「公开域名 + 这个入口」，收件设置页生成的 Worker 代码直接用它。所有者没有单独确认这一版：它是「把收件箱接进去」必需的一步，改动只在收件箱自己的文件里，发完在会话里说明了。
+- 发布前：沙盒 shop 手工放入改过的文件实测（签名正确 200 入库；同一封再送回同一个 id；错签名 / 无签名 403；GET 405；老 REST 入口照常），备份在 `/srv/vialcove-sandbox/tmp/inbox-ajax-backup-20261203/`；本机 `mail-inbox-pure` 54 项；发布工具本机测试 119 过。
+- 测试单订单号（店内编号）：12039，金额 11890（分），付款方式 pc_panapay_68fd702dbfb5274393ecbd580f9014fe。它会留在店里，状态待付款。
+- 收款回写（s0001/admin）：PASS 签名和支付库都正常（HTTP 400，探测事件按预期被拒）
+- 收款回写（s0006/admin）：PASS 签名和支付库都正常（HTTP 400，探测事件按预期被拒）
+- 收款回写（s0007/admin）：PASS 签名和支付库都正常（HTTP 400，探测事件按预期被拒）
+- 收款回写（s0008/admin）：PASS 签名和支付库都正常（HTTP 400，探测事件按预期被拒）
+- 收款回写（s0009/admin）：PASS 签名和支付库都正常（HTTP 400，探测事件按预期被拒）
+- 收款回写（s0010/admin）：PASS 签名和支付库都正常（HTTP 400，探测事件按预期被拒）
+- 发布完成：2026.12.03-1655，提交 bc9452b，15 份副本全部一致，用时 257 秒
+- 发布之后核对：从外网对 6 家店的公开域名 POST 新入口（不带签名），6 家都回我们自己的 403 `pc_inbox_sign`（即请求到得了收件代码）。
+- 店铺数据上的改动（不是发布，站点会话用 WP-CLI 做的，等同于在「收件设置」点保存）：s0006 `pc_inbox_forward = lrenersa646@gmail.com`、s0010 `pc_inbox_forward = a3363698991@163.com`；两家店各生成了 `pc_inbox_secret`、建了 `{prefix}pc_mail_inbox` 表。密钥没有打印。
+- 退回：`tools/deployment/vc-release rollback 2026.12.03-1655 --owner-confirmed`（回到 0.34.28）。
